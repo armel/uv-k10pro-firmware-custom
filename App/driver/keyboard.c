@@ -46,6 +46,9 @@ bool       gWasFKeyPressed  = false;
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER
 #define SERIAL_FEATURE_TYPE     0x05
 #endif
+#ifdef ENABLE_BT
+#define SERIAL_BT_ACK_TYPE      0x08    // 55 AA 08 <crc lo> <crc hi>
+#endif
 
 volatile KEY_Code_t gKeyFromSerial      = KEY_INVALID;
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER
@@ -96,17 +99,33 @@ bool KEYBOARD_ProcessProtocolByte(ParseState_t *state, uint8_t b)
             break;
             
         case STATE_KA_2:
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER
             if (b == 0x00)
                 state->state = STATE_KA_3;
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER
             else if (b == SERIAL_FEATURE_TYPE)
                 state->state = STATE_KA_FEATURE;
+#endif
+#ifdef ENABLE_BT
+            else if (b == SERIAL_BT_ACK_TYPE)
+                state->state = STATE_KA_ACK_1;
+#endif
             else
                 state->state = STATE_IDLE;
-#else
-            state->state = (b == 0x00) ? STATE_KA_3 : STATE_IDLE;
-#endif
             break;
+
+#ifdef ENABLE_BT
+        case STATE_KA_ACK_1:
+            state->payload[0] = b;
+            state->state = STATE_KA_ACK_2;
+            break;
+
+        case STATE_KA_ACK_2:
+            state->ack = (uint16_t)(state->payload[0] | ((uint16_t)b << 8));
+            state->ackReady = true;
+            connected = true;
+            state->state = STATE_IDLE;
+            break;
+#endif
 
         case STATE_KA_3:
             if (b == 0x00) {

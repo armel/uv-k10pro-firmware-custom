@@ -37,6 +37,9 @@
 #include "driver/eeprom.h"
 #include "driver/gpio.h"
 #include "driver/keyboard.h"
+#ifdef ENABLE_BT
+    #include "driver/bluetooth.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     #include "driver/mb_flash.h"
     #include "ui/multiboot.h"
@@ -335,6 +338,12 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 
     switch (menu_id)
     {
+#ifdef ENABLE_BT
+        case MENU_BT:
+            *pMax = 1;
+            break;
+#endif
+
         case MENU_KEYHELP:
             *pMax = 4;
             break;
@@ -1074,6 +1083,12 @@ void MENU_AcceptSetting(void)
             break;
 #endif
 
+#ifdef ENABLE_BT
+        case MENU_BT:
+            BT_SetEnabled(gSubMenuSelection != 0);
+            break;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
             gSetting_set_pwr = gSubMenuSelection;
@@ -1155,6 +1170,12 @@ void MENU_ShowCurrentSetting(void)
     }
     switch (menu_id)
     {
+#ifdef ENABLE_BT
+        case MENU_BT:
+            gSubMenuSelection = BT_IsEnabled();
+            break;
+#endif
+
         case MENU_KEYHELP:
             gSubMenuSelection = 0;
             break;

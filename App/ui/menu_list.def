@@ -158,6 +158,9 @@
     MENU_ITEM("GpsDST",      MENU_GPS_DST       ) // manual summer time, +1 h
     MENU_ITEM("GpsInf",      MENU_GPS_INF       ) // time, date, position (read only)
 #endif
+#ifdef ENABLE_BT
+    MENU_ITEM("BT",          MENU_BT            ) // PHY6235 BLE module on/off
+#endif
     MENU_ITEM("KeyMap",      MENU_KEYMAP        )
     MENU_ITEM("KeyInf",      MENU_KEYHELP       )
 

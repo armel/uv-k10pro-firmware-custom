@@ -383,4 +383,9 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
 extern uint8_t gK10KeypadMap;
 void SETTINGS_K10SaveKeypadMap(void);
 
+// UV-K10 Pro PHY6235 BLE module: enabled flag and format marker.
+// Kept outside gEeprom to preserve the resident/overlay ABI.
+#define K10_BT_ADDR  0x00A18Bu
+#define K10_BT_MAGIC 0xB7u
+
 #endif

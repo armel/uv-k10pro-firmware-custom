@@ -59,7 +59,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // (written directly by app/foxhunt.c; concatenated
                                                 // here so aircopy clones them with the VFOs)
 
-    _MK_MAPPING(0x00A000, 0x00A000, 0x00A18B),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
+    _MK_MAPPING(0x00A000, 0x00A000, 0x00A18D),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
                                                 // Settings * 16 Bytes (ex 0x005000)        0x00A010 -> 0x00A020
                                                 // Settings FM * 8 Bytes (0x006000)         0x00A020 -> 0x00A028
                                                 // MR FM * 128 Bytes (0x003000)             0x00A028 -> 0x00A0A8
@@ -76,6 +76,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // UV-K10 Pro RGB backlight + format marker  0x00A182 -> 0x00A186
                                                 // UV-K10 Pro GNSS settings + format marker  0x00A186 -> 0x00A18A
                                                 // UV-K10 Pro keypad mapping profile         0x00A18A -> 0x00A18B
+                                                // UV-K10 Pro BLE setting + format marker    0x00A18B -> 0x00A18D
 
     // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
     // holds the stock VFOs). Keep this historical 512-byte read window for old

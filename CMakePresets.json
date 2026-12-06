@@ -24,6 +24,7 @@
                 "ENABLE_NO_HEAP": false,
                 "ENABLE_FMRADIO": false,
                 "ENABLE_UART": true,
+                "ENABLE_BT": false,
                 "ENABLE_USB": true,
                 "ENABLE_AIRCOPY": false,
                 "ENABLE_AIRCOPY_UART": false,
@@ -162,6 +163,7 @@
                 "ENABLE_FEAT_F4HWN_SET_FNT": true,
                 "ENABLE_SWD": false,
                 "ENABLE_UART": false,
+                "ENABLE_BT": true,
                 "ENABLE_FEAT_K10_GPS": true,
                 "EDITION_STRING": "Fusion",
                 "TARGET": "f4hwn.fusion"

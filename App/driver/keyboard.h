@@ -67,11 +67,22 @@ typedef enum {
     STATE_KEY_3,
     STATE_KEY_3L,
     STATE_GPS,
+#ifdef ENABLE_BT
+    STATE_KA_ACK_1,
+    STATE_KA_ACK_2,
+#endif
 } ParseStateCode_t;
 
 typedef struct {
     uint8_t state;
     uint8_t payload_pos;
+#ifdef ENABLE_BT
+    // BLE flow control: 55 AA 08 <crc lo> <crc hi> acknowledges the radio
+    // frame whose X.25 CRC is given. ackReady is set by the parser and
+    // cleared by the consumer.
+    bool     ackReady;
+    uint16_t ack;
+#endif
     uint8_t payload[9];
 } ParseState_t;
 

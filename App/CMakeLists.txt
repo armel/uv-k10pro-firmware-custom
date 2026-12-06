@@ -112,6 +112,11 @@ enable_feature(ENABLE_UART
     # driver/aes.c
 )
 
+# UV-K10 Pro PHY6235 BLE module: transparent USART3 transport for K5Viewer.
+enable_feature(ENABLE_BT
+    driver/bluetooth.c
+)
+
 if(ENABLE_USB)
     target_link_libraries(App INTERFACE CherryUSB)
     target_compile_definitions(App INTERFACE ENABLE_USB)
@@ -196,9 +201,9 @@ enable_feature(ENABLE_EXTRA_UART_CMD)
 
 # ---- F4HWN MODS ----
 
-if(NOT ENABLE_UART AND NOT ENABLE_USB)
+if(NOT ENABLE_UART AND NOT ENABLE_USB AND NOT ENABLE_BT)
     if(ENABLE_FEAT_F4HWN_K5VIEWER OR ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER)
-        message(STATUS "Disabling K5Viewer because both ENABLE_UART and ENABLE_USB are OFF.")
+        message(STATUS "Disabling K5Viewer because ENABLE_UART, ENABLE_USB and ENABLE_BT are OFF.")
     endif()
     set(ENABLE_FEAT_F4HWN_K5VIEWER OFF)
     set(ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER OFF)
@@ -237,6 +242,9 @@ endif()
 enable_feature(ENABLE_FEAT_F4HWN_K5VIEWER 
     k5viewer.c
 )
+if(ENABLE_BT AND NOT ENABLE_FEAT_F4HWN_K5VIEWER)
+    message(FATAL_ERROR "ENABLE_BT requires ENABLE_FEAT_F4HWN_K5VIEWER.")
+endif()
 enable_feature(ENABLE_FEAT_F4HWN_SPECTRUM)
 enable_feature(ENABLE_FEAT_F4HWN_RX_TX_TIMER)
 enable_feature(ENABLE_FEAT_F4HWN_CHARGING_C)

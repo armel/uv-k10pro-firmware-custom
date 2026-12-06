@@ -67,6 +67,9 @@
 #ifdef ENABLE_UART
     #include "driver/uart.h"
 #endif
+#ifdef ENABLE_BT
+    #include "driver/bluetooth.h"
+#endif
 #ifdef ENABLE_USB
     #include "app/uart.h"
     #include "driver/vcp.h"
@@ -194,6 +197,10 @@ void Main(void)
 
         NVIC_SystemReset();
     }
+
+#ifdef ENABLE_BT
+    BT_Init();
+#endif
 
 #ifdef ENABLE_FEAT_K10_GPS
     GPS_Init();   // non-blocking presence probe also distinguishes K10 Basic

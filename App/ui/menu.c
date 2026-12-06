@@ -646,7 +646,12 @@ static const uint8_t CatAudio[]   = {
     MENU_SET_AUD, MENU_SET_RXG,
 #endif
 };
-static const uint8_t CatRadio[]   = { MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR };
+static const uint8_t CatRadio[]   = {
+    MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
+#ifdef ENABLE_BT
+    MENU_BT,
+#endif
+};
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
 #ifdef ENABLE_FEAT_K10_GPS
 static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST, MENU_GPS_INF };
@@ -1896,6 +1901,12 @@ void UI_DisplayMenu(void)
                 strcpy(top_right_badge, "N/A");
                 top_right_badge_line = 5;
             }
+            break;
+#endif
+
+#ifdef ENABLE_BT
+        case MENU_BT:
+            FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             break;
 #endif
 
