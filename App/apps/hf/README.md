@@ -3,7 +3,7 @@
 Standalone big-slot overlay app for the UV-K10 Pro: a continuous **FM / AM receiver on the Si4732 alone** (never the BK1080), covering the whole range the chip tunes.
 
 - **FM**: 64.00 - 108.00 MHz, continuous (no broadcast sub-bands). RDS RadioText shown.
-- **AM**: 150 - 26100 kHz, continuous (LW / MW / SW in one block, no gaps).
+- **AM**: 150 - 26100 kHz, continuous, shown as the frequency only (no LW / MW / SW labels).
 
 FM via the Si4732 is only possible because its FMI pin (pin 6), left unwired by Quansheng, is hand-wired to the BK1080 FMIN node (C248 / Q14, the VHF preamp). So in FM the app enables the BK4829 VHF LNA (REG_33 bit 0x04); AM uses its own antenna path (AMI). The BK4829 AF output and REG_33 are restored on exit.
 
@@ -49,7 +49,9 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 
 Output `HF.app` in `build/Apps/`. It is a **non-paged big-slot** app: a single blob that runs in the 4 KiB overlay, installed into a big slot (so a `rec_log` area is available for later growth).
 
-Current footprint: 3908 B of 4096 (95 %, 188 B free), no assets. The overlay is nearly full, so a further feature will need either tightening or a paged split (see the broadcastradio app for the paged pattern).
+Current footprint: 3880 B of 4096 (95 %, 216 B free), no assets.
+
+Possible later, only if space allows (currently ~216 B free, so not yet): amateur-band presets for all ITU regions (jump to the band edges of 160 / 80 / 60 / 40 / 30 / 20 / 17 / 15 / 12 / 10 m within the AM/SSB coverage). This needs either tightening or a paged split first. The overlay is nearly full, so a further feature will need either tightening or a paged split (see the broadcastradio app for the paged pattern).
 
 ---
 

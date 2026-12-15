@@ -209,8 +209,7 @@ static void draw(void){
   A->blit_status();A->blit_full();return;
  }
  if(band){
-  char f[]="SW 00000 kHz";dec(f+3,freq,5);
-  if(freq<520)f[0]='L';else if(freq<1800)f[0]='M';            /* LW / MW / SW hint by range */
+  char f[]="AM 00000 kHz";dec(f+3,freq,5);
   A->print_bold(f,0,127,1);
  }else{
   char f[]="FM 000.00 MHz";dec(f+3,freq/100,3);dec(f+7,freq%100,2); /* 10 kHz units -> MHz.xx */
