@@ -35,7 +35,7 @@ static uint8_t band;                  /* 0 = FM, 1 = AM */
 static uint8_t gpo2;                  /* Si4732 GPO2 level */
 static uint16_t freq;                 /* FM: 10 kHz units; AM: kHz */
 static uint16_t amFreq=9500,fmFreq=10000; /* per-band last tuned (AM kHz, FM 10 kHz units) */
-static uint8_t stepIdx;               /* step index 0..2 -> stepUnits[] */
+static uint8_t stepIdx;               /* step index 0..5 -> stepKHz[] */
 static uint8_t entry;                 /* direct-entry mode: 0 off, 1 typing a kHz value */
 static uint32_t ekhz;                 /* accumulated kHz value during direct entry */
 static uint16_t r33save;              /* BK4829 REG_33 saved on entry (VHF/UHF LNA state) */
@@ -43,10 +43,17 @@ static char rt[65];                   /* RDS RadioText (FM, group 2A, up to 64 c
 static uint8_t rtAB=0xff;             /* RadioText A/B flag; a toggle means a new message -> clear */
 static uint8_t st,err;                /* st: last status byte; err: 0 ok, 1 no ACK, 2 CTS timeout, 3 wrong part */
 
-/* Tuning / seek step in native units (FM = 10 kHz units, AM = kHz): the same
- * 1/5/10 selector gives 1/5/10 kHz in AM and 10/50/100 kHz in FM. */
-static const uint16_t stepUnits[3]={1u,5u,10u};
-#define STEP_KHZ() ((uint16_t)(band?stepUnits[stepIdx]:(uint16_t)(stepUnits[stepIdx]*10u)))
+/* Tuning / seek step, chosen in kHz: 1 / 5 / 10 / 25 / 50 / 100. In AM it is
+ * applied as-is (kHz grain). The Si4732 FM tuner has a 10 kHz grain, so in FM
+ * the value is rounded to the nearest 10 kHz (minimum 10): 1/5 -> 10, 25 -> 30.
+ * The display always shows the step actually applied. */
+static const uint8_t stepKHz[6]={1u,5u,10u,25u,50u,100u};
+#define NSTEP 6u
+static uint16_t stepNative(void){      /* native units: AM kHz, FM 10 kHz units (>=1) */
+ if(band) return stepKHz[stepIdx];
+ uint16_t u=(uint16_t)((stepKHz[stepIdx]+5u)/10u); return u?u:1u;
+}
+#define STEP_KHZ() ((uint16_t)(band?stepKHz[stepIdx]:(uint16_t)(stepNative()*10u)))
 
 __attribute__((noinline))uint64_t __aeabi_uidivmod(uint32_t n,uint32_t d){return A->uidivmod(n,d);}
 uint64_t __aeabi_uidiv(uint32_t n,uint32_t d)__attribute__((alias("__aeabi_uidivmod")));
@@ -235,7 +242,7 @@ static void clampf(int32_t f){
 static void seek(int up){
  uint8_t r[8];
  uint8_t ts=(uint8_t)(band?0x42:0x22);
- uint16_t sp=stepUnits[stepIdx];
+ uint16_t sp=stepNative();
  if(band){
   prop(0x3400,AM_LO);prop(0x3401,AM_HI);prop(0x3402,sp);         /* AM seek 150..26100 kHz */
   uint8_t c[]={0x41,(uint8_t)(up?0x0c:0x04),0,0,0,0};cmd(c,6,r,0); /* AM_SEEK_START, WRAP */
@@ -259,7 +266,7 @@ __attribute__((section(".text.entry"),used))
 void app_main(const app_api_t *api){
  A=api;err=0;st=0;
  uint8_t c[6];A->cfg_load(c,6);
- if(c[0]==0||c[0]==1){band=c[0];amFreq=c[1]|(c[2]<<8);fmFreq=c[3]|(c[4]<<8);if(c[5]<3)stepIdx=c[5];}
+ if(c[0]==0||c[0]==1){band=c[0];amFreq=c[1]|(c[2]<<8);fmFreq=c[3]|(c[4]<<8);if(c[5]<NSTEP)stepIdx=c[5];}
  if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;                /* default AM: 9.5 MHz (31 m) */
  if(fmFreq<FM_LO||fmFreq>FM_HI)fmFreq=10000;               /* default FM: 100.00 MHz */
  freq=band?amFreq:fmFreq;
@@ -294,12 +301,12 @@ void app_main(const app_api_t *api){
   if(step&&!fresh)rep=now+150;
   if(fresh&&(k==APP_KEY_EXIT||k==APP_KEY_PTT))break;
   if(fresh&&k==APP_KEY_STAR){entry=1;ekhz=0;draw();continue;}          /* '*' : direct kHz entry */
-  if(fresh&&k==APP_KEY_F){stepIdx=(uint8_t)((stepIdx+1)%3u);draw();continue;} /* F : cycle the step */
+  if(fresh&&k==APP_KEY_F){stepIdx=(uint8_t)((stepIdx+1)%NSTEP);draw();continue;} /* F : cycle the step */
   if(fresh&&k==APP_KEY_SIDE1){err=0;seek(1);draw();continue;}          /* side 1 : seek up */
   if(fresh&&k==APP_KEY_SIDE2){err=0;seek(0);draw();continue;}          /* side 2 : seek down */
   if(fresh&&k==APP_KEY_MENU){band^=1;freq=band?amFreq:fmFreq;reband();draw();continue;} /* AM <-> FM */
   int32_t d=0;
-  if(step)d=(k==APP_KEY_UP?1:-1)*(int32_t)stepUnits[stepIdx];          /* UP/DOWN by the selected step */
+  if(step)d=(k==APP_KEY_UP?1:-1)*(int32_t)stepNative();          /* UP/DOWN by the selected step */
   if(d){err=0;clampf((int32_t)freq+d);tune();draw();}
   if(err==0&&!band)rds_poll();                          /* drain RDS while parked on FM */
   if(err==0&&now-last>=500){last=now;draw();}

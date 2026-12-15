@@ -9,15 +9,18 @@ FM via the Si4732 is only possible because its FMI pin (pin 6), left unwired by 
 
 ## Step
 
-The tuning and seek step is user-selectable with `F` and remembered across restarts. The same 1/5/10 selector is scaled for each mode, because the Si4732 FM tuner has a 10 kHz grain:
+The tuning and seek step is chosen in kHz with `F` and remembered across restarts: **1 / 5 / 10 / 25 / 50 / 100 kHz**. In AM it is applied as-is. The Si4732 FM tuner has a 10 kHz grain, so in FM the value is rounded to the nearest 10 kHz (minimum 10):
 
-| Selector | AM | FM |
-|----------|-----|------|
+| Step (kHz) | AM | FM (10 kHz grain) |
+|-----------:|-----|-------------------|
 | 1 | 1 kHz | 10 kHz |
-| 5 | 5 kHz | 50 kHz |
-| 10 | 10 kHz | 100 kHz |
+| 5 | 5 kHz | 10 kHz |
+| 10 | 10 kHz | 10 kHz |
+| 25 | 25 kHz | 30 kHz |
+| 50 | 50 kHz | 50 kHz |
+| 100 | 100 kHz | 100 kHz |
 
-The active step is shown as `STEP n kHz`. Seek uses the same spacing.
+The active step is shown as `STEP n kHz` (the value actually applied). Seek uses the same spacing.
 
 ## Keys
 
@@ -46,7 +49,7 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 
 Output `HF.app` in `build/Apps/`. It is a **non-paged big-slot** app: a single blob that runs in the 4 KiB overlay, installed into a big slot (so a `rec_log` area is available for later growth).
 
-Current footprint: 3868 B of 4096 (94 %, 228 B free), no assets. The overlay is nearly full, so a further feature will need either tightening or a paged split (see the broadcastradio app for the paged pattern).
+Current footprint: 3908 B of 4096 (95 %, 188 B free), no assets. The overlay is nearly full, so a further feature will need either tightening or a paged split (see the broadcastradio app for the paged pattern).
 
 ---
 
