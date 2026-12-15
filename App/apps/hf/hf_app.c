@@ -23,13 +23,15 @@
  * In FM the Si4732 decodes RDS on its own: the RadioText is shown.
  */
 #include "hf_app.h"
+#include "patch_map.h"   /* generated: patch split (asset + data leaves) + cmd_0x15 */
 
 void *memset(void *p,int c,size_t n){uint8_t *b=p;while(n--)*b++=c;return p;}
 void *memcpy(void *p,const void *q,size_t n){uint8_t *d=p;const uint8_t *s=q;while(n--)*d++=*s++;return p;}
 
 /* ---- shared state, resident (declared extern in hf_app.h) ---- */
 const app_api_t *A;
-uint8_t band;                         /* 0 = FM, 1 = AM */
+uint8_t band;                         /* 0 = FM, 1 = AM family (AM/USB/LSB) */
+uint8_t ssb;                          /* 0 = AM, 1 = USB, 2 = LSB (only when band == 1) */
 uint16_t freq;                        /* FM: 10 kHz units; AM: kHz */
 uint8_t stepIdx;                      /* step index 0..5 -> stepKHz[] */
 uint8_t entry;                        /* direct-entry mode: 0 off, 1 typing a kHz value */
@@ -120,6 +122,35 @@ static void vhf_lna(bool on){
 
 void prop(uint16_t p,uint16_t v){uint8_t c[]={0x12,0,p>>8,p&0xff,v>>8,v&0xff},r;cmd(c,6,&r,0);}
 
+/* Load the Si4732 SSB patch into chip RAM: PATCH_BLOCKS lines of 8 bytes, each
+ * [0x15|0x16][7 payload]. The 7 payload bytes of block b come from the asset
+ * area (b < PATCH_ASSET_BLOCKS, read by asset_read) or from a data leaf
+ * (leaf_load into the window, then copy). cmd_0x15 lists, sorted, the blocks
+ * whose command byte is 0x15 (the rest 0x16). Resident in the root so a
+ * leaf_load of a patch leaf never overwrites the running loader.
+ * NOTE (project ASM-for-size rule): left in C until a build shows the root
+ * overflowing its budget; if so the inner line loop is rewritten in assembly
+ * with this C kept as the reference comment and the byte win measured. */
+static void hf_stream_patch(void){
+ uint8_t line[8];
+ uint16_t ci=0,next15=0xffff,loaded=0xffff;
+ if(CMD_0X15_SIZE)A->asset_read(CMD15,&next15,2);        /* cmd_0x15 lives in the asset area */
+ for(uint16_t b=0;b<PATCH_BLOCKS;b++){
+  if(ci<CMD_0X15_SIZE&&b==next15){line[0]=0x15;if(++ci<CMD_0X15_SIZE)A->asset_read((uint16_t)(CMD15+ci*2u),&next15,2);}
+  else line[0]=0x16;
+  if(b<PATCH_ASSET_BLOCKS){
+   A->asset_read((uint16_t)(PATCH_ASSET+b*PATCH_BLOCK_BYTES),&line[1],PATCH_BLOCK_BYTES);
+  }else{
+   uint16_t rb=(uint16_t)(b-PATCH_ASSET_BLOCKS);
+   uint16_t lf=(uint16_t)(rb/PATCH_MAX_LEAF_BLK),in=(uint16_t)(rb%PATCH_MAX_LEAF_BLK);
+   if(loaded!=lf){A->leaf_load((uint8_t)(PATCH_FIRST_LEAF_ID+lf));loaded=lf;}
+   memcpy(&line[1],__leaf_win+in*PATCH_BLOCK_BYTES,PATCH_BLOCK_BYTES);
+  }
+  cmd(line,8,0,0);
+  if(err)return;
+ }
+}
+
 static bool stc(void){
  uint8_t r;static const uint8_t gis[]={0x14};
  for(unsigned t=0;;t++){if(!cmd(gis,1,&r,1))return false;if(st&0x01)return true;if(t>=2000){err=2;return false;}A->delay_ms(2);}
@@ -145,13 +176,19 @@ static void tune(void){
 
 static void power_up(void){
  GB(0x18)=SCL|SDA;sda_out(true);A->delay_ms(10);       /* bus idle high */
- uint8_t up[]={0x01,band?0x11:0x10,0x05};              /* FUNC: AM=1 / FM=0, XOSCEN, analog out */
+ /* ssb: PATCH(0x20)|XOSCEN(0x10)|FUNC AM-family(1) = 0x31; AM 0x11; FM 0x10 */
+ uint8_t up[]={0x01,ssb?0x31:(band?0x11:0x10),0x05};   /* ARG2: analog audio out */
  static const uint8_t rev[]={0x10};
  uint8_t r[9];
  if(!cmd(up,3,r,0))return;
  A->delay_ms(500);                                     /* 32.768 kHz crystal settling */
- if(!cmd(rev,1,r,9))return;
- if(r[1]!=0x20){err=3;return;}                         /* GET_REV PN must be 0x20 (Si4732) */
+ if(ssb){
+  hf_stream_patch();                                   /* load the SSB patch into chip RAM */
+  if(err)return;                                       /* TODO step 4: SSB_MODE 0x0100 + SSB_BFO 0x0101 */
+ }else{
+  if(!cmd(rev,1,r,9))return;
+  if(r[1]!=0x20){err=3;return;}                        /* GET_REV PN must be 0x20 (Si4732) */
+ }
  prop(0x4000,63);                                      /* RX_VOLUME = 63 */
  if(band){
   prop(0x3302,0);                                      /* AM_SOFT_MUTE_MAX_ATTENUATION = 0 */
@@ -176,8 +213,6 @@ static void reband(void){
  power_up();
 }
 
-char *dec(char *p,uint32_t n,unsigned d){while(d){p[--d]='0'+n%10;n/=10;}return p;}
-
 void clampf(int32_t f){
  if(band){
   if(f<(int32_t)AM_LO)f=AM_LO;else if(f>(int32_t)AM_HI)f=AM_HI;  /* continuous, no gaps */
@@ -191,12 +226,13 @@ void clampf(int32_t f){
 __attribute__((section(".text.entry"),used))
 void app_main(const app_api_t *api){
  A=api;err=0;st=0;
- uint8_t c[6];A->cfg_load(c,6);
- if(c[0]==0||c[0]==1){band=c[0];amFreq=c[1]|(c[2]<<8);fmFreq=c[3]|(c[4]<<8);if(c[5]<NSTEP)stepIdx=c[5];}
+ uint8_t c[6];A->cfg_load(c,6);                            /* c[0] = band | ssb<<1 */
+ if(c[0]!=0xff){band=c[0]&1u;ssb=(uint8_t)((c[0]>>1)&3u);if(ssb>2||!band)ssb=0;
+  amFreq=c[1]|(c[2]<<8);fmFreq=c[3]|(c[4]<<8);if(c[5]<NSTEP)stepIdx=c[5];}
  if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;                /* default AM: 9.5 MHz (31 m) */
  if(fmFreq<FM_LO||fmFreq>FM_HI)fmFreq=10000;               /* default FM: 100.00 MHz */
  freq=band?amFreq:fmFreq;
- uint8_t sb=band,ss=stepIdx;uint16_t sa=amFreq,sf=fmFreq;
+ uint8_t sb=band,sq=ssb,ss=stepIdx;uint16_t sa=amFreq,sf=fmFreq;
  A->backlight_on();A->battery_sample();
  A->display_clear();A->print_bold("HF INIT",0,127,3);A->blit_full();
  uint16_t r47=A->bk_read(0x47);A->set_af(APP_AF_MUTE);     /* mute the BK4829 AF while the Si4732 plays */
@@ -217,7 +253,7 @@ void app_main(const app_api_t *api){
     if(k<=APP_KEY_9){if(ekhz<100000u)ekhz=ekhz*10u+k;hf_draw();}
     else if(k==APP_KEY_STAR||k==APP_KEY_MENU){           /* validate: pick the band by range */
      entry=0;
-     if(ekhz>=64000u&&ekhz<=108000u){uint16_t nf=(uint16_t)((ekhz+5u)/10u);fmFreq=nf;if(band){band=0;freq=nf;reband();}else{freq=nf;tune();}}
+     if(ekhz>=64000u&&ekhz<=108000u){uint16_t nf=(uint16_t)((ekhz+5u)/10u);fmFreq=nf;if(band){band=0;ssb=0;freq=nf;reband();}else{freq=nf;tune();}}
      else if(ekhz>=AM_LO&&ekhz<=AM_HI){amFreq=(uint16_t)ekhz;if(!band){band=1;freq=(uint16_t)ekhz;reband();}else{freq=(uint16_t)ekhz;tune();}}
      hf_draw();
     }
@@ -232,19 +268,21 @@ void app_main(const app_api_t *api){
   if(fresh&&k==APP_KEY_F){stepIdx=(uint8_t)((stepIdx+1)%NSTEP);hf_draw();continue;} /* F : cycle the step */
   if(fresh&&k==APP_KEY_SIDE1){err=0;hf_seek(1);hf_draw();continue;}          /* side 1 : seek up */
   if(fresh&&k==APP_KEY_SIDE2){err=0;hf_seek(0);hf_draw();continue;}          /* side 2 : seek down */
-  if(fresh&&k==APP_KEY_MENU){band^=1;freq=band?amFreq:fmFreq;reband();hf_draw();continue;} /* AM <-> FM */
+  if(fresh&&k==APP_KEY_MENU){                             /* cycle FM -> AM -> USB -> LSB -> FM */
+   if(!band){band=1;ssb=0;}else if(ssb<2)ssb++;else{band=0;ssb=0;}
+   freq=band?amFreq:fmFreq;reband();hf_draw();continue;}
   int32_t d=0;
   if(step)d=(k==APP_KEY_UP?1:-1)*(int32_t)stepNative();          /* UP/DOWN by the selected step */
   if(d){err=0;clampf((int32_t)freq+d);tune();hf_draw();}
-  if(err==0&&!band)hf_rds();                            /* drain RDS while parked on FM */
+  if(err==0&&!band){A->leaf_load(LEAF_RDS);hf_rds();A->leaf_load(LEAF_UI);} /* RDS leaf, then restore UI */
   if(err==0&&now-last>=500){last=now;hf_draw();}
   A->backlight_update();
  }
  static const uint8_t down[]={0x11};uint8_t r;
  if(err!=1)cmd(down,1,&r,0);
  A->audio_path(false);A->bk_write(0x47,r47);A->bk_write(0x33,r33save);
- if(band!=sb||amFreq!=sa||fmFreq!=sf||stepIdx!=ss){
-  c[0]=band;c[1]=amFreq;c[2]=amFreq>>8;c[3]=fmFreq;c[4]=fmFreq>>8;c[5]=stepIdx;A->cfg_save(c,6);
+ if(band!=sb||ssb!=sq||amFreq!=sa||fmFreq!=sf||stepIdx!=ss){
+  c[0]=(uint8_t)(band|(ssb<<1));c[1]=amFreq;c[2]=amFreq>>8;c[3]=fmFreq;c[4]=fmFreq>>8;c[5]=stepIdx;A->cfg_save(c,6);
  }
  for(unsigned n=0;n<3;){n=A->get_key()==APP_KEY_INVALID?n+1:0;A->backlight_update();A->delay_ms(10);}
 }

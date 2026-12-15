@@ -26,11 +26,13 @@ SECTIONS {
     } > APP
 
     __app_end = .;
+    PROVIDE(__leaf_win = LEAF_WIN_VMA);   /* the resident loader reads data leaves here */
     ASSERT(__app_end <= LEAF_WIN_VMA, "HF root overlaps the leaf window")
     ASSERT(LEAF_WIN_SIZE % 4 == 0, "LEAF_WIN_SIZE must be a multiple of 4")
 
     OVERLAY LEAF_WIN_VMA : NOCROSSREFS {
-        .leaf0 { *leaf0.o(.text .text.* .rodata .rodata.*) }
+        .leaf0 { *leaf0.o(.text .text.* .rodata .rodata.*) }   /* UI: screen + seek + dec */
+        .leaf1 { *leaf1.o(.text .text.* .rodata .rodata.*) }   /* RDS FIFO drain */
     } > APP
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }

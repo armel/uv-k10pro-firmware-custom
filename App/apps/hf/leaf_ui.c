@@ -9,6 +9,10 @@
  */
 #include "hf_app.h"
 
+/* Right-justified unsigned decimal into d digits (leaf-local: only the UI
+ * prints numbers, so it stays out of the resident root). */
+static char *dec(char *p,uint32_t n,unsigned d){while(d){p[--d]='0'+n%10;n/=10;}return p;}
+
 void hf_draw(void){
  A->display_clear();A->status_clear();A->draw_battery();
  A->print_tiny("HF",2,1,true,true);                            /* label in the status bar */
@@ -19,8 +23,9 @@ void hf_draw(void){
   A->blit_status();A->blit_full();return;
  }
  if(band){
-  char f[]="AM 00000 kHz";dec(f+3,freq,5);
-  A->print_bold(f,0,127,1);
+  char f[]="LSB 00000 kHz";                                    /* AM / USB / LSB, kHz */
+  if(ssb)f[0]=(ssb==1)?'U':'L'; else{f[0]='A';f[1]='M';f[2]=' ';}
+  dec(f+4,freq,5);A->print_bold(f,0,127,1);
  }else{
   char f[]="FM 000.00 MHz";dec(f+3,freq/100,3);dec(f+7,freq%100,2); /* 10 kHz units -> MHz.xx */
   A->print_bold(f,0,127,1);
@@ -34,25 +39,6 @@ void hf_draw(void){
  if(err){char m[]="ERR 0";m[4]='0'+err;A->print_tiny(m,80,40,false,true);}
  A->print_tiny("MENU AM/FM  F STEP  SIDE SEEK",2,48,false,true);
  A->blit_status();A->blit_full();
-}
-
-/* Drain the RDS FIFO (FM_RDS_STATUS 0x24) for RadioText (group 2A). */
-void hf_rds(void){
- uint8_t c[]={0x24,0x01},r[13];
- for(int guard=0;guard<24;guard++){
-  if(!cmd(c,2,r,13))return;
-  uint8_t used=r[3];
-  if(!used)break;
-  uint16_t b=(r[6]<<8)|r[7];
-  uint8_t ble=r[12];
-  if((b>>12)==2&&!(b&0x0800)&&((ble>>4)&3)<=1){
-   uint8_t ab=(b>>4)&1,ad=(b&0x0f)*4;
-   if(ab!=rtAB){rtAB=ab;for(int i=0;i<64;i++)rt[i]=' ';}
-   if(((ble>>2)&3)<=1){rt[ad]  =(r[8]>=32&&r[8]<127)?r[8]:' ';  rt[ad+1]=(r[9]>=32&&r[9]<127)?r[9]:' ';}
-   if((ble&3)<=1)     {rt[ad+2]=(r[10]>=32&&r[10]<127)?r[10]:' ';rt[ad+3]=(r[11]>=32&&r[11]<127)?r[11]:' ';}
-  }
-  if(used<=1)break;
- }
 }
 
 /* Automatic seek with the swept frequency shown live; spacing = the selected

@@ -16,8 +16,15 @@
 #include "../app_api.h"
 #include "hf_assets.h"
 
-/* leaf ids, in the order build.sh links them */
-#define LEAF_UI 0u
+/* leaf ids, in the order build.sh links them. LEAF_UI is the only CODE leaf;
+ * the patch data leaves (PATCH_FIRST_LEAF_ID.. in patch_map.h) are raw bytes
+ * the resident loader reads with leaf_load, never executed. */
+#define LEAF_UI  0u                   /* screen + seek + dec */
+#define LEAF_RDS 1u                   /* RDS FIFO drain */
+
+/* Overlay window base: where leaf_load drops a leaf. The resident patch loader
+ * reads the patch data leaves here. Provided by app.ld (= LEAF_WIN_VMA). */
+extern uint8_t __leaf_win[];
 
 /* full Si4732 coverage, continuous */
 #define FM_LO 6400u                   /* 10 kHz units: 64.00 MHz  */
@@ -31,7 +38,8 @@
 
 /* ---- shared state, resident in the root (persists across leaf swaps) ---- */
 extern const app_api_t *A;
-extern uint8_t  band;                 /* 0 = FM, 1 = AM */
+extern uint8_t  band;                 /* 0 = FM, 1 = AM family (AM/USB/LSB) */
+extern uint8_t  ssb;                  /* 0 = AM, 1 = USB, 2 = LSB (only when band == 1) */
 extern uint16_t freq;                 /* FM: 10 kHz units; AM: kHz */
 extern uint8_t  stepIdx;              /* step index 0..5 -> stepKHz[] */
 extern uint8_t  entry;                /* direct-entry mode: 0 off, 1 typing */
@@ -47,7 +55,6 @@ bool      cmd(const uint8_t *c, unsigned n, uint8_t *r, unsigned rn);
 void      prop(uint16_t p, uint16_t v);
 void      clampf(int32_t f);
 void      rtclr(void);
-char     *dec(char *p, uint32_t n, unsigned d);
 uint16_t  stepNative(void);
 
 /* ---- leaf entry points (root calls after leaf_load(LEAF_UI)) ---- */

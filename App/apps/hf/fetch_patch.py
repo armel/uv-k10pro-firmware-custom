@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import os
 import re
+import struct
 import sys
 import urllib.request
 
@@ -137,12 +138,26 @@ def main():
     src = data.decode("utf-8", "replace")
     content = parse_u8_array(src, "ssb_patch_content")
     cmd0x15 = parse_u16_array(src, "cmd_0x15")
+    if len(content) % 7:
+        sys.stderr.write("patch content %d B is not a multiple of 7\n" % len(content))
+        return 4
     emit_header(args.out, content, cmd0x15, url)
+
+    # Raw sidecars so gen_assets.py can split the patch into the app asset blob
+    # and the data leaves without re-parsing the C header. Both are git-ignored.
+    out_dir = os.path.dirname(os.path.abspath(args.out))
+    content_bin = os.path.join(out_dir, "patch_ssb_content.bin")
+    cmd15_bin = os.path.join(out_dir, "patch_ssb_cmd15.bin")
+    with open(content_bin, "wb") as f:
+        f.write(bytes(content))
+    with open(cmd15_bin, "wb") as f:
+        f.write(struct.pack("<%uH" % len(cmd0x15), *cmd0x15))
 
     print("  patch   source : %s" % url)
     print("  patch   sha256 : %s %s" % (got, "(unverified)" if args.no_verify else "OK"))
-    print("  patch   content: %d bytes, cmd_0x15: %d lines" % (len(content), len(cmd0x15)))
-    print("  patch   written: %s" % args.out)
+    print("  patch   content: %d bytes (%d blocks of 7), cmd_0x15: %d block indices"
+          % (len(content), len(content) // 7, len(cmd0x15)))
+    print("  patch   written: %s + patch_ssb_content.bin + patch_ssb_cmd15.bin" % args.out)
     return 0
 
 
