@@ -3,9 +3,14 @@
 #
 # Fetch the Si4735/Si4732 SSB patch at BUILD TIME and emit it as a C header for
 # the SSBPATCH overlay app. The patch is Silicon Labs proprietary firmware,
-# redistributed by the community (pu2clr, Vadim Afonkin) and NOT under the MIT
-# license of the pu2clr library. It must never live in this repository: this
-# script pulls it during compilation, and the generated header is git-ignored.
+# redistributed by the community (pu2clr, Vadim Afonkin at 
+# https://github.com/pu2clr/SI4735) and NOT under the MIT license of the pu2clr 
+# library. It must never live in this repository: this script pulls it during 
+# compilation, and the generated header is git-ignored.
+#
+# This patch is included in this app for NON-commercial use ONLY. The author
+# and repository owner are not responsible for any mis-use of the current 
+# application and loaded patch.
 #
 # Reproducibility: the upstream file is pinned to an exact commit and its
 # SHA-256 is checked before anything is written. A changed or missing upstream
