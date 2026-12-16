@@ -10,7 +10,7 @@
 #
 # This patch is included in this app for NON-commercial use ONLY. The author
 # and repository owner are not responsible for any mis-use of the current 
-# application and loaded patch.
+# application, source-code and loaded patch.
 #
 # Reproducibility: the upstream file is pinned to an exact commit and its
 # SHA-256 is checked before anything is written. A changed or missing upstream

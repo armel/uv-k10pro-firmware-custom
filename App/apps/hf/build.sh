@@ -8,7 +8,7 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"            # hf
 APP_NAME="HF"                       # launcher label (baked into the 64-byte header)
-APP_VER="0.3"                       # bumped: SSB patch embedded (assets + data leaves)
+APP_VER="0.4"                       # bumped: SSB patch embedded (assets + data leaves)
 APP_API_MIN=5                       # paged app + leaf_load is an API 5 feature
 APP_VMA=${APP_VMA:-0x20000280}      # pinned overlay VMA (Core/py32f071xb.ld)
 LEAF_WIN_SIZE=0x400                 # 1024 B window; fits leaf_ui, leaf_rds and any patch leaf
@@ -45,23 +45,11 @@ step 4 objcopy ; "$OBJCOPY" -O binary -j .app "${APP}.elf" "${APP}.bin"
                  done
 step 5 pack    ; python3 ../pack_app.py "${APP}.bin" "${OUT}.app" \
                    --name "$APP_NAME" --ver "$APP_VER" --api-min "$APP_API_MIN" --vma "${APP_VMA}" \
-                   --win-size "$LEAF_WIN_SIZE" --screensaver --big-slot \
+                   --win-size "$LEAF_WIN_SIZE" --screensaver \
                    --assets "${APP}_assets.bin" "${leaves[@]}" >/dev/null
 trap - ERR
 
-ROOT=$(wc -c < "${APP}.bin")
-CODE=$(od -An -tu4 -j8 -N4 "${OUT}.app" | tr -d ' ')   # app_header_t.code_size
-ASSETS=$(wc -c < "${APP}_assets.bin")
-WIN=$((LEAF_WIN_SIZE)); NLEAF=$((2 + ${#pleaves[@]})); BIG=0
-for f in leaf0.bin leaf1.bin "${pleaves[@]}"; do
-  size=$(wc -c < "$f"); [ "$size" -gt "$BIG" ] && BIG=$size
-done
-if [ "$ROOT" -gt "$((4096 - WIN))" ]; then
-  printf '\r  🚨 %-13s ROOT %d B OVERFLOWS budget %d B\n' "$APP_NAME" "$ROOT" "$((4096 - WIN))"; exit 1
-fi
-if [ "$CODE" -gt 12288 ]; then
-  printf '\r  🚨 %-13s CODE %d B OVERFLOWS 12 KiB\n' "$APP_NAME" "$CODE"; exit 1
-fi
-printf '\r  ✅ %-13s %5d B  (%3d%% of 12 KiB)  ->  %s.app   (big slot · paged · root %d/%d B · %d leaves, largest %d/%d B · assets %d/3840 B)\n' \
-       "$APP_NAME" "$CODE" "$(( CODE * 100 / 12288 ))" "$OUT" \
-       "$ROOT" "$((4096 - WIN))" "$NLEAF" "$BIG" "$WIN" "$ASSETS"
+# Its size class, root and largest leaf (app_report.sh).
+. ../app_report.sh
+app_report "$APP_NAME" "${OUT}.app" "${APP}.bin"
+
