@@ -38,7 +38,7 @@
 #include "driver/mb_flash.h"
 #include "driver/py25q16.h"
 #include "driver/st7565.h"
-#include "apps/gpsmap_format.h"   /* GPS_MAP_REGION_BASE: the big slots end there */
+#include "apps/gpsmap_format.h"   /* GPS_MAP_REGION_BASE: the app pool ends there */
 #include "driver/system.h"
 #include "driver/systick.h"
 #include "driver/backlight.h"
@@ -103,31 +103,39 @@ _Static_assert(APP_ASSET_MAX <= APP_OVERLAY_MAX,
                "assets are CRC-checked through the overlay buffer");
 _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer),
                "the saved screen is the status line plus the frame buffer");
-_Static_assert(APP_CLASSIC_SLOT_BASE(APP_CLASSIC_SLOT_COUNT) <= 0x003EC000u,
-               "overlay app slots overlap the firmware assets");
+/* The pool: its low region ends at the firmware assets, its high one at the
+ * offline maps and above the K10 calibration staging; every slot's header
+ * page is in the low region. */
+_Static_assert(APP_POOL_LOW_BASE + APP_POOL_LOW_PAGES * APP_SECTOR_SIZE <= 0x003EC000u,
+               "the app pool overlaps the firmware assets");
 #ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-/* The K10 app region uses its full 128-slot capacity; firmware assets follow. */
-#define APP_SLOT_CEILING 128u
-_Static_assert(APP_CLASSIC_SLOT_COUNT <= APP_SLOT_CEILING &&
-               APP_CLASSIC_SLOT_BASE(APP_SLOT_CEILING) <= MB_ASSET_REGION_BASE,
-               "overlay app slots overlap the firmware assets");
+_Static_assert(APP_POOL_LOW_BASE + APP_POOL_LOW_PAGES * APP_SECTOR_SIZE <= MB_ASSET_REGION_BASE,
+               "the app pool overlaps the firmware assets");
 #endif
-/* Big slots: below the offline maps, above the K10 calibration staging. */
-_Static_assert(APP_BIG_SLOT_FIRST == APP_CLASSIC_SLOT_COUNT &&
-               APP_SLOT_COUNT == APP_CLASSIC_SLOT_COUNT + APP_BIG_SLOT_COUNT,
-               "big slots follow the classic slot numbers");
-_Static_assert(APP_BIG_REGION_TOP == GPS_MAP_REGION_BASE,
-               "big app slots end where the offline GPS maps start");
-_Static_assert(APP_BIG_SLOT_BASE(APP_SLOT_COUNT - 1u) >= MB_K10_CAL_STAGE_BASE + 0x4000u,
-               "big app slots overlap the calibration restore staging");
-_Static_assert(APP_BIG_CODE_MAX == APP_BIG_SLOT_STRIDE - APP_CODE_OFFSET &&
-               APP_SLOT_STRIDE - APP_CODE_OFFSET == APP_OVERLAY_MAX,
-               "a slot's code area runs from APP_CODE_OFFSET to its end");
-_Static_assert(sizeof(app_leaf_dir_t) == 20u && sizeof(app_leaf_t) == 8u &&
+_Static_assert(APP_POOL_HIGH_TOP == GPS_MAP_REGION_BASE,
+               "the app pool ends where the offline GPS maps start");
+_Static_assert(APP_POOL_HIGH_BASE >= MB_K10_CAL_STAGE_BASE + 0x4000u,
+               "the app pool overlaps the calibration restore staging");
+_Static_assert(APP_POOL_PAGES == APP_POOL_LOW_PAGES + APP_POOL_HIGH_PAGES &&
+               APP_SLOT_COUNT <= APP_POOL_LOW_PAGES,
+               "slots are header pages of the low region");
+_Static_assert(APP_CODE_OFFSET == APP_SECTOR_SIZE && APP_OVERLAY_MAX == APP_SECTOR_SIZE,
+               "the code starts at logical sector 1; plain code fills one sector");
+_Static_assert(sizeof(app_map_t) == 4u + 2u * APP_MAP_MAX &&
+               offsetof(app_map_t, count) == 2u && offsetof(app_map_t, page) == 4u &&
+               APP_ORDER_OFFSET + 1u <= APP_MAP_OFFSET &&
+               APP_MAP_OFFSET + sizeof(app_map_t) <= APP_ASSET_OFFSET &&
+               (APP_MAP_OFFSET & 3u) == 0u,
+               "the page map lies between the order byte and the assets");
+_Static_assert(APP_MAP_MAX <= 0xFFu && APP_POOL_PAGES <= 0xFFFFu &&
+               APP_LOG_SECTORS_MAX == APP_FLAG_LOG_MASK >> APP_FLAG_LOG_SHIFT,
+               "map counts are bytes, pages 16-bit, the log field holds the maximum");
+_Static_assert(sizeof(app_leaf_dir_t) == 20u && sizeof(app_leaf_t) == 12u &&
                offsetof(app_leaf_dir_t, root_off) == 8u &&
                offsetof(app_leaf_dir_t, win_off) == 12u &&
-               offsetof(app_leaf_dir_t, count) == 16u,
-               "FLV1 layout must match pack_app.py");
+               offsetof(app_leaf_dir_t, count) == 16u &&
+               offsetof(app_leaf_t, crc32) == 8u && APP_LEAF_MAX < APP_LEAF_NONE,
+               "FLV2 layout must match pack_app.py");
 
 enum {
     APP_AVAILABLE_CAPS = APP_CAP_CFG_PROXY
@@ -147,7 +155,7 @@ enum {
 
 /* Keep the small zero-initialized state together so callbacks can address it
  * from one base. The nonzero RNG seed stays separate to keep this in .bss. */
-#define APP_SHORTCUT_COUNT 7u   /* positions used by app_shortcut_index() */
+#define APP_SHORTCUT_COUNT 8u   /* positions used by app_shortcut_index() */
 
 static struct {
     uint16_t asset_size;
@@ -180,7 +188,7 @@ static struct {
      * 32, where a byte field costs one load. */
     bool    journal_ready;
     bool    journal_pending;
-    uint8_t slot_revision; /* past them: the 7th shortcut position took a byte */
+    uint8_t slot_revision; /* past them: the 7th and 8th shortcut positions took a byte each */
 #ifdef APP_SERIAL
     /* USB serial port: the receive total at the app's read position, the
      * events serial_ctl has not reported yet, the host configuration count it
@@ -204,7 +212,11 @@ static struct {
     uint8_t  leaf_count;
     uint16_t leaf_win_off;
     uint16_t leaf_win_size;
-    uint16_t leaf_code_size;
+    /* The running app's storage: the logical sector of its first asset
+     * sector (past its code), and its log sectors (APP_FLAG_LOG). */
+    uint8_t  asset_sector;
+    uint8_t  log_sectors;
+    uint32_t leaf_code_size;
 } app_state;
 _Static_assert(offsetof(__typeof__(app_state), handoff_buf) ==
                offsetof(__typeof__(app_state), handoff_from) + 1u,
@@ -829,10 +841,108 @@ static int32_t app_radio_ctl(uint8_t op, uint32_t arg, void *out)
                 return 0;
             }
             return GPS_ReadLine((char *)out, arg != 0u);
+        case APP_RADIO_GNSS_TZ: {
+            if (out == NULL)
+                return APP_RADIO_ERROR;
+            app_gnss_tz_t *const tz = (app_gnss_tz_t *)out;
+            tz->zone_min = GPS_TzMinutes();
+            tz->dst      = gGps.dst ? 1u : 0u;
+            tz->reserved = 0u;
+            return 0;
+        }
 #endif
         default:
             return APP_RADIO_ERROR;
     }
+}
+
+/* ---- the app pool: pages, page maps, logical offsets (app_overlay.h) ----
+ * Every access to an app's storage past its header page goes through its map,
+ * read from the flash a sector at a time: no RAM holds it, and the reads
+ * bypass the sector cache, so they are allowed while the app runs from it. */
+
+/* Physical address of logical sector `sector` of the app in slot, 0 when its
+ * map lists no such sector. Bounds only: app_map_read() checks the map whole
+ * at launch and before an erase. */
+static uint32_t app_sector_addr(uint8_t slot, uint32_t sector)
+{
+    const uint32_t base = APP_SLOT_BASE(slot);
+    if (!sector)
+        return base;
+    uint8_t count;
+    uint16_t page;
+    PY25Q16_ReadBuffer(base + APP_MAP_OFFSET + offsetof(app_map_t, count),
+                       &count, sizeof(count));
+    if (count > APP_MAP_MAX || sector > count)
+        return 0u;
+    PY25Q16_ReadBuffer(base + APP_MAP_OFFSET + offsetof(app_map_t, page) +
+                       (sector - 1u) * sizeof(page), &page, sizeof(page));
+    if (page >= APP_POOL_PAGES || page == slot)
+        return 0u;
+    return APP_PAGE_BASE(page);
+}
+
+enum { APP_SPAN_READ, APP_SPAN_WRITE, APP_SPAN_CRC };
+
+/* Read, write (host only: through the sector cache) or CRC len bytes of the
+ * app's logical span from off, one sector at a time. For APP_SPAN_CRC, buf is
+ * the uint32_t CRC to continue (MB_ExternalFlashCrc32Continue). False when a
+ * sector is missing from the map (or the flash does not answer). */
+static bool app_span(uint8_t slot, uint32_t off, void *buf, uint32_t len, uint8_t op)
+{
+    uint8_t *p = buf;
+    while (len) {
+        const uint32_t in = off & (APP_SECTOR_SIZE - 1u);
+        uint32_t n = APP_SECTOR_SIZE - in;
+        if (n > len)
+            n = len;
+        const uint32_t sector = app_sector_addr(slot, off / APP_SECTOR_SIZE);
+        if (!sector)
+            return false;
+        if (op == APP_SPAN_CRC) {
+            if (MB_ExternalFlashCrc32Continue(sector + in, n, (uint32_t *)buf) != MB_OK)
+                return false;
+        } else {
+            if (op == APP_SPAN_WRITE)
+                PY25Q16_WriteBuffer(sector + in, p, n, false);
+            else
+                PY25Q16_ReadBuffer(sector + in, p, n);
+            p += n;
+        }
+        off += n;
+        len -= n;
+    }
+    return true;
+}
+
+/* Sectors of code, and of assets past the header page, that a header needs. */
+static uint32_t app_code_sectors(const app_header_t *h)
+{
+    return (h->code_size + APP_SECTOR_SIZE - 1u) / APP_SECTOR_SIZE;
+}
+
+static uint32_t app_asset_sectors(uint16_t asset_size)
+{
+    return asset_size > APP_ASSET_MAX
+        ? (asset_size - APP_ASSET_MAX + APP_SECTOR_SIZE - 1u) / APP_SECTOR_SIZE : 0u;
+}
+
+#define APP_LOG_SECTORS(flags) (((flags) & APP_FLAG_LOG_MASK) >> APP_FLAG_LOG_SHIFT)
+
+/* Read the page map of the app in slot into *m and check it whole: its CRC,
+ * its count, and pages in the pool, never the slot's own header page. A page
+ * listed twice (a host bug) only breaks that app: its CRCs refuse it. */
+static bool app_map_read(uint8_t slot, app_map_t *m)
+{
+    PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + APP_MAP_OFFSET, m, sizeof(*m));
+    if (m->count > APP_MAP_MAX ||
+        (uint16_t)MB_Crc32Bytes(&m->count, 2u + 2u * (uint32_t)m->count) != m->crc)
+        return false;
+    for (uint8_t i = 0; i < m->count; i++) {
+        if (m->page[i] >= APP_POOL_PAGES || m->page[i] == slot)
+            return false;
+    }
+    return true;
 }
 
 /* ---- v2 config (deferred, flash-backed) ----
@@ -1014,13 +1124,30 @@ static uint16_t app_asset_read(uint16_t offset, void *buf, uint16_t len)
         return 0;
     if (len > app_state.asset_size - offset)
         len = app_state.asset_size - offset;
-    PY25Q16_ReadBuffer(APP_SLOT_BASE(app_state.run_slot) + APP_ASSET_OFFSET + offset, buf, len);
+    /* The header page's part, then the asset sectors' from asset_sector on
+     * (both checked at launch). */
+    uint8_t *p = buf;
+    uint32_t left = len;
+    if (offset < APP_ASSET_MAX) {
+        uint32_t n = APP_ASSET_MAX - offset;
+        if (n > left)
+            n = left;
+        PY25Q16_ReadBuffer(APP_SLOT_BASE(app_state.run_slot) + APP_ASSET_OFFSET + offset, p, n);
+        p += n;
+        offset = (uint16_t)(offset + n);
+        left -= n;
+    }
+    if (left && !app_span(app_state.run_slot,
+                          (uint32_t)app_state.asset_sector * APP_SECTOR_SIZE +
+                          offset - APP_ASSET_MAX, p, left, APP_SPAN_READ))
+        return 0;
     return len;
 }
 
 /* ---- API level 5: paged apps ----
- * The window lies in the overlay, like the rest of the app: reading the slot
- * into it bypasses the sector cache, which holds nothing while an app runs.
+ * The window lies in the overlay, like the rest of the app: reading the code
+ * area (through the app's page map) into it bypasses the sector cache, which
+ * holds nothing while an app runs.
  * app_leaf_open() checked the directory at launch; each entry is bounded
  * again here, against the code area and the window. */
 static bool app_leaf_load(uint8_t id)
@@ -1037,18 +1164,18 @@ static bool app_leaf_load(uint8_t id)
     if (ret >= win && ret < win + win_size)
         return false;
 
-    const uint32_t code = APP_SLOT_BASE(app_state.run_slot) + APP_CODE_OFFSET;
+    const uint8_t slot = app_state.run_slot;
     app_leaf_t leaf;
-    PY25Q16_ReadBuffer(code + sizeof(app_leaf_dir_t) + (uint32_t)id * sizeof(leaf),
-                       &leaf, sizeof(leaf));
-    if (leaf.size == 0u || leaf.size > win_size ||
+    if (!app_span(slot, APP_CODE_OFFSET + sizeof(app_leaf_dir_t) + (uint32_t)id * sizeof(leaf),
+                  &leaf, sizeof(leaf), APP_SPAN_READ) ||
+        leaf.size == 0u || leaf.size > win_size ||
         leaf.off > app_state.leaf_code_size ||
         leaf.size > app_state.leaf_code_size - leaf.off)
         return false;
 
     app_state.leaf_cur = APP_LEAF_NONE;   /* until the copy is verified */
-    PY25Q16_ReadBuffer(code + leaf.off, win, leaf.size);
-    if (MB_Crc32Bytes(win, leaf.size) != leaf.crc32)
+    if (!app_span(slot, APP_CODE_OFFSET + leaf.off, win, leaf.size, APP_SPAN_READ) ||
+        MB_Crc32Bytes(win, leaf.size) != leaf.crc32)
         return false;
 
     /* A branch past the leaf meets udf #0 (HardFault), not what the previous
@@ -1074,8 +1201,9 @@ extern uint64_t __aeabi_uidivmod(uint32_t n, uint32_t d);
  * One resident copy of the decimal formatter nearly every app carried: the
  * digits come out least significant first, one __aeabi_uidivmod each (GCC
  * would call the divide twice for u % 10 and u / 10), then are copied back in
- * order. Not NUL-terminated, returns the end. */
-static char *app_append_u32(char *dst, uint32_t u)
+ * order. Not NUL-terminated, returns the end. The Apps menu uses it too
+ * (app_menu.c). */
+char *APP_AppendU32(char *dst, uint32_t u)
 {
     char digits[10];
     char *p = digits + sizeof(digits);
@@ -1097,7 +1225,7 @@ static char *app_append_i32(char *dst, int32_t v)
         *dst++ = '-';
         u = 0u - u;
     }
-    return app_append_u32(dst, u);
+    return APP_AppendU32(dst, u);
 }
 
 /* ---- API level 3: the frequency as the main screen draws it ----
@@ -1112,7 +1240,7 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
     char s[16];
     const uint64_t mhz = __aeabi_uidivmod(f_10hz, 100000u);
     uint32_t rest = (uint32_t)(mhz >> 32);
-    char *o = app_append_u32(s, (uint32_t)mhz);
+    char *o = APP_AppendU32(s, (uint32_t)mhz);
     *o++ = '.';
     for (char *d = o + 5; d > o; ) {
         const uint64_t qr = __aeabi_uidivmod(rest, 10u);
@@ -1376,13 +1504,6 @@ static void app_fm_state(app_fm_state_t *s, bool write)
 static void app_fm_commit(void) { app_state.fm_dirty = true; }
 #endif
 
-uint32_t APP_SlotBase(uint8_t slot)
-{
-    if (slot >= APP_BIG_SLOT_FIRST)
-        return APP_BIG_SLOT_BASE(slot);
-    return APP_CLASSIC_SLOT_BASE(slot);
-}
-
 /* Internal callers discard the header on failure, so read directly into their
  * aligned object without another 64-byte stack object and copy. */
 static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
@@ -1393,10 +1514,11 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
     PY25Q16_ReadBuffer(APP_SLOT_BASE(slot), h, sizeof(*h));
 
     /* A paged app runs a root of at most APP_OVERLAY_MAX bytes; its code area
-     * can fill the slot (checked further by app_leaf_open at launch). */
+     * can take the whole map (checked further by app_leaf_open at launch).
+     * The map itself is checked at launch (app_map_read): the scans that
+     * list, resolve or shortcut apps only read the 64-byte header. */
     const bool paged = (h->flags & APP_FLAG_PAGED) != 0u;
-    const uint32_t code_max = paged ? APP_SLOT_SIZE(slot) - APP_CODE_OFFSET
-                                    : APP_OVERLAY_MAX;
+    const uint32_t code_max = paged ? APP_MAP_MAX * APP_SECTOR_SIZE : APP_OVERLAY_MAX;
 
     if (h->magic != APP_MAGIC)               return APP_ERR_MAGIC;
     if (h->hdr_version != APP_HDR_VERSION)    return APP_ERR_MAGIC;
@@ -1408,7 +1530,8 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
     if (h->code_size < 2u || h->code_size > code_max ||
         (uint32_t)h->entry_off > h->code_size - 2u ||   /* leave room for a 2-byte Thumb insn */
         (h->entry_off & 1u) != 0u ||                   /* entry must be Thumb-aligned (even) */
-        h->asset_size > APP_ASSET_MAX)
+        app_code_sectors(h) + app_asset_sectors(h->asset_size) +
+        APP_LOG_SECTORS(h->flags) > APP_MAP_MAX)
         return APP_ERR_SIZE;
 
     return APP_OK;
@@ -1442,8 +1565,11 @@ static void app_config_proxy_resolve(void)
     /* Once the marker matches, never fall back to the editor's ordinary
      * config area: an invalid or missing target must remain a read-only error. */
     app_state.cfg_proxy = true;
+    /* The block lies in the target's header page, which the commit rewrites
+     * with one erase. */
     if (proxy.reserved != 0u || proxy.target_len == 0u ||
-        proxy.target_len > APP_CONFIG_PROXY_MAX)
+        proxy.target_len > APP_CONFIG_PROXY_MAX ||
+        proxy.target_offset > APP_ASSET_MAX - proxy.target_len)
         return;
 
     for (uint8_t slot = 0; slot < APP_SLOT_COUNT; slot++) {
@@ -1571,6 +1697,7 @@ static int8_t app_shortcut_index(uint8_t shortcut)
     if (shortcut == APP_SHORTCUT_TONECALL) return SHORTCUT_POS(4);
     if (shortcut == APP_SHORTCUT_SPECTRUM) return SHORTCUT_POS(5);
     if (shortcut == APP_SHORTCUT_APRS)     return SHORTCUT_POS(6);
+    if (shortcut == APP_SHORTCUT_GPSINFO)  return SHORTCUT_POS(7);
     return -1;
 }
 _Static_assert(APP_SLOT_COUNT < 0xFFu, "0xFF marks a shortcut no app holds");
@@ -1625,9 +1752,12 @@ uint8_t APP_SlotInfo(uint8_t slot, app_header_t *out_header)
         return APP_ERR_SLOT;
     app_header_t local;
     app_header_t *h = out_header ? out_header : &local;
-    /* Slot info returns the raw header even when its magic is invalid. */
+    /* Slot info returns the raw header even when its magic is invalid. A
+     * header of another version (the fixed slots of version 1) is no app:
+     * its pages are free. */
     PY25Q16_ReadBuffer(APP_SLOT_BASE(slot), h, sizeof(*h));
-    return (h->magic == APP_MAGIC) ? APP_OK : APP_ERR_MAGIC;
+    return (h->magic == APP_MAGIC && h->hdr_version == APP_HDR_VERSION)
+        ? APP_OK : APP_ERR_MAGIC;
 }
 
 uint8_t APP_SlotOrder(uint8_t slot)
@@ -1665,7 +1795,7 @@ uint8_t APP_SlotSetOrder(uint8_t slot, uint8_t order)
 
 /* A freshly installed image has erased metadata. Give it the first unused
  * logical position; UVStudio may later rewrite all positions to reorder the
- * mixed classic/big list without moving any app image. */
+ * list without touching any app's pages. */
 uint8_t APP_SlotEnsureOrder(uint8_t slot)
 {
     if (slot >= APP_SLOT_COUNT)
@@ -1708,26 +1838,28 @@ uint8_t APP_SlotEnsureOrder(uint8_t slot)
 /* ---- API level 5: the record log ----
  * Two parts, shown as one list, newest first: the app's queue, records it
  * keeps in its own RAM (app_log_queue_t, newest first), then the log proper,
- * in the first sectors past the code of the running app's slot, two at most.
- * FLUSH moves the queue to the log, oldest first. Without such a sector (a
- * classic slot) the queue is all there is, and FLUSH leaves it as it is.
+ * in the log sectors of the running app (APP_FLAG_LOG: the sectors past its
+ * code and its assets, APP_LOG_SECTORS_MAX at most). FLUSH moves the queue to
+ * the log, oldest first. Without a log sector the queue is all there is, and
+ * FLUSH leaves it as it is.
  *
- * A log sector starts with its generation, programmed right after its erase:
- * of two sectors, the one with the higher generation is the newest, the
- * other one is full. Then come the records, one after the other, each in a
- * place of its own size: a start word (this power-on's tag in the upper 24
- * bits, the bytes stored in the low byte), an end word, the bytes stored
- * (rounded up to 4). Those are the whole record, or with APP_LOG_LEN_AT, the
- * record up to its length byte and the bytes that byte counts. The start word
- * is programmed first, so the place after the last one started is always
- * blank and the walk from the first record finds every place; then the
- * record; the end word (0) last, so a record a switch-off cut short reads as
- * lost. When the next record does not fit in the newest sector, it erases the
- * other one, which becomes the newest: the records it held, the oldest, are
- * dropped. Every erase and program goes straight to the flash (the *Physical
- * driver calls, which only drop the cache), never through the sector cache
- * the app runs from. Slots lie above the config banks, where physical and
- * mapped addresses are the same. */
+ * The log sectors make a ring, written in their order. A log sector starts
+ * with its generation, programmed right after its erase: the sector with the
+ * highest generation is the newest, the ones before it in the ring are older,
+ * and full. Then come the records, one after the other, each in a place of
+ * its own size: a start word (this power-on's tag in the upper 24 bits, the
+ * bytes stored in the low byte), an end word, the bytes stored (rounded up to
+ * 4). Those are the whole record, or with APP_LOG_LEN_AT, the record up to its
+ * length byte and the bytes that byte counts. The start word is programmed
+ * first, so the place after the last one started is always blank and the walk
+ * from the first record finds every place; then the record; the end word (0)
+ * last, so a record a switch-off cut short reads as lost. When the next record
+ * does not fit in the newest sector, it erases the next one in the ring, which
+ * becomes the newest: the records it held, the oldest, are dropped. Every
+ * erase and program goes straight to the flash (the *Physical driver calls,
+ * which only drop the cache), never through the sector cache the app runs
+ * from. The pool lies above the config banks, where physical and mapped
+ * addresses are the same. */
 #define APP_LOG_TAG_SIZE  8u
 #define APP_LOG_FREE      0xFFFFFFFFu   /* an erased word */
 
@@ -1739,19 +1871,20 @@ typedef struct {
     uint32_t done;     /* 0 once the record is complete                   */
 } app_log_tag_t;
 
-/* Zeroed at each launch: nothing open (size 0), no queue, no log. */
+/* Zeroed at each launch and OPEN: nothing open (size 0), no queue, no log. */
 static struct {
     void *const *queue;    /* the app's queue (OPEN), or NULL               */
     uint8_t *queued;       /* its count, kept by the app                    */
-    uint32_t base;         /* first log sector                              */
-    uint32_t cur;          /* the newest sector; 0: none written yet        */
+    uint32_t cur;          /* the newest sector's address; 0: none written  */
     uint32_t gen;          /* its generation                                */
     uint16_t used;         /* its bytes used: where its next record goes    */
-    uint16_t count;        /* records in the newest sector                  */
-    uint16_t count_old;    /* records in the other one                      */
+    uint16_t held;         /* records in the log, every sector              */
+    uint16_t count[APP_LOG_SECTORS_MAX];   /* records in each log sector    */
     uint8_t  size;         /* record bytes; 0: not open                     */
     uint8_t  len_at;       /* offset of the length byte + 1; 0: whole records */
-    uint8_t  sectors;      /* log sectors: 0 (no log), 1 or 2               */
+    uint8_t  first;        /* logical sector of the first log sector        */
+    uint8_t  sectors;      /* log sectors: 0 (no log) to APP_LOG_SECTORS_MAX */
+    uint8_t  newest;       /* the newest log sector, 0-based                */
 } app_log;
 
 /* This power-on's tag, in the upper 24 bits: a record that carries it was
@@ -1765,9 +1898,11 @@ static uint32_t app_log_queued(void)
     return app_log.queued ? *app_log.queued : 0u;
 }
 
-static uint32_t app_log_held(void)
+/* Address of log sector i (0-based); 0 when the map lacks it, which the map
+ * check at launch rules out. */
+static uint32_t app_log_sector(uint32_t i)
 {
-    return (uint32_t)app_log.count + app_log.count_old;
+    return app_sector_addr(app_state.run_slot, app_log.first + i);
 }
 
 /* Walks the records of a sector from its first one, n at most: returns how
@@ -1809,47 +1944,32 @@ static int32_t app_log_open(uint32_t arg, const app_log_queue_t *q)
     if (!app_log_boot)
         app_log_boot = (app_rand32() >> 1) | 0x100u;
 
-    /* The header was checked at launch. A paged app's code_size covers its
-     * whole code area. */
-    const uint8_t slot = app_state.run_slot;
-    const uint32_t slot_base = APP_SLOT_BASE(slot);
-    uint32_t code_size;
-    PY25Q16_ReadBuffer(slot_base + offsetof(app_header_t, code_size),
-                       &code_size, sizeof(code_size));
-    const uint32_t start = APP_CODE_OFFSET +
-        ((code_size + APP_SECTOR_SIZE - 1u) & ~(APP_SECTOR_SIZE - 1u));
-    if (start >= APP_SLOT_SIZE(slot))
-        return APP_LOG_NO_AREA;   /* a classic slot, or a code area full of code */
+    /* The log sectors follow the code and the assets (the header and the map
+     * were checked at launch). */
+    if (!app_state.log_sectors)
+        return APP_LOG_NO_AREA;
+    app_log.first   = (uint8_t)(app_state.asset_sector +
+                                app_asset_sectors(app_state.asset_size));
+    app_log.sectors = app_state.log_sectors;
 
-    const uint32_t sectors = (APP_SLOT_SIZE(slot) - start) / APP_SECTOR_SIZE;
-    app_log.sectors = (uint8_t)(sectors < 2u ? sectors : 2u);
-    app_log.base    = slot_base + start;
-
-    /* The newest sector: the higher generation. With two, the other one was
-     * the newest until it was full. */
-    uint32_t other = 0u;
-    for (uint32_t s = 0u; s < app_log.sectors; s++) {
-        const uint32_t sector = app_log.base + s * APP_SECTOR_SIZE;
-        uint32_t gen;
-        PY25Q16_ReadBuffer(sector, &gen, sizeof(gen));
+    /* Count the records of every sector; the newest one, the highest
+     * generation, also gives the place of the next record. */
+    for (uint32_t i = 0u; i < app_log.sectors; i++) {
+        const uint32_t sector = app_log_sector(i);
+        uint32_t gen = APP_LOG_FREE;
+        if (sector)
+            PY25Q16_ReadBuffer(sector, &gen, sizeof(gen));
         if (gen == APP_LOG_FREE)
             continue;
-        if (app_log.cur) {
-            if (gen < app_log.gen) {
-                other = sector;
-                continue;
-            }
-            other = app_log.cur;
-        }
-        app_log.cur = sector;
-        app_log.gen = gen;
-    }
-    if (app_log.cur) {
         uint32_t off;
-        app_log.count = (uint16_t)app_log_walk(app_log.cur, APP_SECTOR_SIZE, &off);
-        app_log.used  = (uint16_t)off;
-        if (other)
-            app_log.count_old = (uint16_t)app_log_walk(other, APP_SECTOR_SIZE, &off);
+        app_log.count[i] = (uint16_t)app_log_walk(sector, APP_SECTOR_SIZE, &off);
+        app_log.held = (uint16_t)(app_log.held + app_log.count[i]);
+        if (!app_log.cur || gen > app_log.gen) {
+            app_log.cur    = sector;
+            app_log.gen    = gen;
+            app_log.newest = (uint8_t)i;
+            app_log.used   = (uint16_t)off;
+        }
     }
     return 0;
 }
@@ -1864,16 +1984,16 @@ static int32_t app_log_read(uint32_t back, void *rec)
     back -= queued;
     int32_t rc = APP_LOG_BAD_ARG;
     uint32_t len = 0u;
-    if (back < app_log_held()) {
-        /* The newest sector's records, then the other one's. */
-        uint32_t sector = app_log.cur;
-        uint32_t i = app_log.count - 1u - back;
-        if (back >= app_log.count) {
-            sector = sector == app_log.base ? sector + APP_SECTOR_SIZE : app_log.base;
-            i += app_log.count_old;
+    if (back < app_log.held) {
+        /* The newest sector's records, then back along the ring. */
+        uint32_t i = app_log.newest;
+        while (back >= app_log.count[i]) {
+            back -= app_log.count[i];
+            i = (i ? i : app_log.sectors) - 1u;
         }
+        const uint32_t sector = app_log_sector(i);
         uint32_t off;
-        app_log_walk(sector, i, &off);
+        app_log_walk(sector, app_log.count[i] - 1u - back, &off);
         app_log_tag_t tag;
         PY25Q16_ReadBuffer(sector + off, &tag, sizeof(tag));
         const uint32_t n = tag.start & 0xFFu;
@@ -1890,8 +2010,9 @@ static int32_t app_log_read(uint32_t back, void *rec)
 }
 
 /* The queue to the log, its oldest record first. When a record does not fit
- * in the newest sector (or none was written yet), it starts the other one:
- * erased (35 ms typically, 300 ms at worst), then given the next generation. */
+ * in the newest sector (or none was written yet), it starts the next one in
+ * the ring: erased (35 ms typically, 300 ms at worst), then given the next
+ * generation. */
 static void app_log_flush(void)
 {
     if (!app_log.sectors)
@@ -1907,23 +2028,28 @@ static void app_log_flush(void)
             len = app_log.size;
         const uint32_t place = APP_LOG_TAG_SIZE + ((len + 3u) & ~3u);
         if (!app_log.cur || app_log.used + place > APP_SECTOR_SIZE) {
-            uint32_t sector = app_log.base;
-            if (app_log.sectors > 1u && app_log.cur == app_log.base)
-                sector += APP_SECTOR_SIZE;
-            app_log.count_old = (app_log.cur && sector != app_log.cur) ? app_log.count : 0u;
+            uint32_t i = 0u;
+            if (app_log.cur && app_log.newest + 1u < app_log.sectors)
+                i = app_log.newest + 1u;
+            const uint32_t sector = app_log_sector(i);
+            if (!sector)
+                return;
+            app_log.held = (uint16_t)(app_log.held - app_log.count[i]);
+            app_log.count[i] = 0u;
             app_log.gen++;
             PY25Q16_SectorErasePhysical(sector);
             PY25Q16_WriteBufferPhysical(sector, &app_log.gen, sizeof(app_log.gen));
-            app_log.cur = sector;
-            app_log.count = 0u;
-            app_log.used = 4u;
+            app_log.cur    = sector;
+            app_log.newest = (uint8_t)i;
+            app_log.used   = 4u;
         }
         const uint32_t addr = app_log.cur + app_log.used;
         const app_log_tag_t tag = { (app_log_boot & ~0xFFu) | len, 0u };
         PY25Q16_WriteBufferPhysical(addr, &tag.start, sizeof(tag.start));
         PY25Q16_WriteBufferPhysical(addr + APP_LOG_TAG_SIZE, rec, len);
         PY25Q16_WriteBufferPhysical(addr + 4u, &tag.done, sizeof(tag.done));
-        app_log.count++;
+        app_log.count[app_log.newest]++;
+        app_log.held++;
         app_log.used = (uint16_t)(app_log.used + place);
         (*app_log.queued)--;
     }
@@ -1933,11 +2059,14 @@ static void app_log_clear(void)
 {
     if (app_log.queued)
         *app_log.queued = 0u;
-    for (uint32_t s = 0u; s < app_log.sectors; s++)
-        PY25Q16_SectorErasePhysical(app_log.base + s * APP_SECTOR_SIZE);
-    app_log.cur = 0u;
-    app_log.count = 0u;
-    app_log.count_old = 0u;
+    for (uint32_t i = 0u; i < app_log.sectors; i++) {
+        const uint32_t sector = app_log_sector(i);
+        if (sector)
+            PY25Q16_SectorErasePhysical(sector);
+        app_log.count[i] = 0u;
+    }
+    app_log.cur  = 0u;
+    app_log.held = 0u;
 }
 
 static int32_t app_rec_log(uint8_t op, uint32_t arg, void *rec)
@@ -1962,36 +2091,53 @@ static int32_t app_rec_log(uint8_t op, uint32_t arg, void *rec)
     default:
         return APP_LOG_BAD_ARG;
     }
-    return (int32_t)(app_log_queued() + app_log_held());
+    return (int32_t)(app_log_queued() + app_log.held);
 }
 
-/* Write back the header sector held in the workspace, its assets patched:
- * their new CRC goes with them in the same erase. */
-static void app_assets_write(uint32_t base, uint16_t asset_size, uint8_t *ws)
+/* The CRC asset_crc keeps (its low 16 bits) of the assets of the app in
+ * slot: the header page's part from head, in RAM, then the asset sectors'
+ * from the flash. */
+static bool app_assets_crc(uint8_t slot, const app_header_t *h, const uint8_t *head,
+                           uint32_t *crc)
 {
-    const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws + APP_ASSET_OFFSET, asset_size);
-    memcpy(ws + offsetof(app_header_t, asset_crc), &crc, sizeof(crc));
-    PY25Q16_OverlayWriteSector(base);
+    const uint32_t n = h->asset_size < APP_ASSET_MAX ? h->asset_size : APP_ASSET_MAX;
+    *crc = MB_Crc32Bytes(head, n);
+    return h->asset_size <= APP_ASSET_MAX ||
+           app_span(slot, (1u + app_code_sectors(h)) * APP_SECTOR_SIZE, crc,
+                    h->asset_size - APP_ASSET_MAX, APP_SPAN_CRC);
+}
+
+/* Write back the header page of the app in slot, held in the workspace, its
+ * assets patched there: their new CRC goes with them in the same erase. */
+static void app_assets_write(uint8_t slot, uint8_t *ws)
+{
+    uint32_t crc;
+    if (!app_assets_crc(slot, (const app_header_t *)ws, ws + APP_ASSET_OFFSET, &crc))
+        return;
+    const uint16_t crc16 = (uint16_t)crc;
+    memcpy(ws + offsetof(app_header_t, asset_crc), &crc16, sizeof(crc16));
+    PY25Q16_OverlayWriteSector(APP_SLOT_BASE(slot));
 }
 
 /* APP_FLAG_SAVE_SCREEN: the screen the app left in the display buffers replaces
  * the last APP_SCREEN_SAVE_LEN bytes of its assets. Nothing was staged: those
  * buffers are resident RAM, and the overlay the app just left is free again to
  * hold the header sector while it is patched (screen, asset CRC) and written
- * back with one erase. An unchanged screen costs no write. */
-static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
+ * back with one erase. An unchanged screen costs no write. The block must lie
+ * in the header page. */
+static void app_screen_save(uint8_t slot, uint16_t asset_size, uint8_t *ws)
 {
-    if (asset_size < APP_SCREEN_SAVE_LEN)
+    if (asset_size < APP_SCREEN_SAVE_LEN || asset_size > APP_ASSET_MAX)
         return;
     uint8_t *const screen = ws + APP_ASSET_OFFSET + asset_size - APP_SCREEN_SAVE_LEN;
     PY25Q16_InvalidateCache();           /* the overlay held app code */
-    PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
+    PY25Q16_ReadBuffer(APP_SLOT_BASE(slot), ws, APP_SECTOR_SIZE);
     if (!memcmp(screen, gStatusLine, sizeof(gStatusLine)) &&
         !memcmp(screen + sizeof(gStatusLine), gFrameBuffer, sizeof(gFrameBuffer)))
         return;
     memcpy(screen, gStatusLine, sizeof(gStatusLine));
     memcpy(screen + sizeof(gStatusLine), gFrameBuffer, sizeof(gFrameBuffer));
-    app_assets_write(base, asset_size, ws);
+    app_assets_write(slot, ws);
 }
 
 /* RAM layout for sys_debug (Core/py32f071xb.ld), in every build; the stack
@@ -2116,7 +2262,7 @@ static const app_api_t app_api = {
     .af_capture_close    = app_af_capture_close,
     .cycles_48mhz        = app_cycles_48mhz,
     .draw_frequency      = app_draw_frequency,
-    .append_u32          = app_append_u32,
+    .append_u32          = APP_AppendU32,
     /* Outside the block above: the hand-off is a loader service, available
      * wherever overlay apps are (this whole file), with or without the
      * system information; inside it, an app would call a NULL pointer. */
@@ -2169,17 +2315,18 @@ static void app_cfg_commit(uint8_t slot, const char *name)
         app_header_t target;
         uint8_t *const ws = PY25Q16_OverlayBuffer();
         const uint8_t target_slot = app_state.cfg_target_slot;
-        const uint32_t base = APP_SLOT_BASE(target_slot);
+        /* The block lies in the header page (app_config_proxy_resolve). */
         if (app_read_validated_header(target_slot, &target) == APP_OK &&
             app_state.cfg_target_offset <= target.asset_size &&
-            app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
+            app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset &&
+            app_state.cfg_target_offset + app_state.cfg_len <= APP_ASSET_MAX) {
             uint8_t *const block = ws + APP_ASSET_OFFSET + app_state.cfg_target_offset;
-            PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
+            PY25Q16_ReadBuffer(APP_SLOT_BASE(target_slot), ws, APP_SECTOR_SIZE);
             if (!memcmp(block, &app_state.cfg_target_magic,
                         sizeof(app_state.cfg_target_magic)) &&
                 memcmp(block, app_state.cfg_buf, app_state.cfg_len)) {
                 memcpy(block, app_state.cfg_buf, app_state.cfg_len);
-                app_assets_write(base, target.asset_size, ws);
+                app_assets_write(target_slot, ws);
             }
         }
     } else if (!app_state.cfg_proxy) {
@@ -2191,15 +2338,15 @@ static void app_cfg_commit(uint8_t slot, const char *name)
     PY25Q16_InvalidateCache();
 }
 
-/* A paged app at launch: check its whole code area in the flash, then its
- * directory against that area and the overlay; on success fill *dir with the
- * root to load and arm leaf_load(). */
-static bool app_leaf_open(uint32_t code, const app_header_t *h, app_leaf_dir_t *dir)
+/* A paged app at launch: check its whole code area in the flash, sector by
+ * sector through its map, then its directory against that area and the
+ * overlay; on success fill *dir with the root to load and arm leaf_load(). */
+static bool app_leaf_open(uint8_t slot, const app_header_t *h, app_leaf_dir_t *dir)
 {
     app_leaf_dir_t d;
-    uint32_t crc;
-    PY25Q16_ReadBuffer(code, &d, sizeof(d));
-    if (MB_ExternalFlashCrc32(code, h->code_size, &crc) != MB_OK ||
+    uint32_t crc = 0u;
+    if (!app_span(slot, APP_CODE_OFFSET, &d, sizeof(d), APP_SPAN_READ) ||
+        !app_span(slot, APP_CODE_OFFSET, &crc, h->code_size, APP_SPAN_CRC) ||
         crc != h->code_crc32 || d.magic != APP_LEAF_MAGIC || d.count > APP_LEAF_MAX)
         return false;
 
@@ -2216,7 +2363,7 @@ static bool app_leaf_open(uint32_t code, const app_header_t *h, app_leaf_dir_t *
     app_state.leaf_count     = d.count;
     app_state.leaf_win_off   = d.win_off;
     app_state.leaf_win_size  = d.win_size;
-    app_state.leaf_code_size = (uint16_t)h->code_size;
+    app_state.leaf_code_size = h->code_size;
     return true;
 }
 
@@ -2249,25 +2396,33 @@ static uint8_t app_launch(uint8_t slot)
      * trusting it. Zeroing first leaves the app's .bss clean. The assets are
      * verified first through the same buffer: a slot written by a host that
      * does not know the asset area (older UV Studio) is refused here instead of
-     * handing the app unprogrammed flash. A classic app loads its whole code;
-     * a paged app (API level 5) only its root, once its code area checks out. */
+     * handing the app unprogrammed flash. A plain app loads its whole code;
+     * a paged app (API level 5) only its root, once its code area checks out.
+     * First of all, the page map, through the same buffer: it must list
+     * exactly the sectors the header asks for (code, assets, log), which every
+     * access through the map relies on from then on. */
     PY25Q16_InvalidateCache();
-    const uint32_t code = APP_SLOT_BASE(slot) + APP_CODE_OFFSET;
-    bool ok = true;
-    if (h.asset_size) {
-        PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + APP_ASSET_OFFSET, ws, h.asset_size);
-        ok = (uint16_t)MB_Crc32Bytes(ws, h.asset_size) == h.asset_crc;
+    const uint32_t code_sectors = app_code_sectors(&h);
+    bool ok = app_map_read(slot, (app_map_t *)ws) &&
+              ((const app_map_t *)ws)->count == code_sectors +
+                  app_asset_sectors(h.asset_size) + APP_LOG_SECTORS(h.flags);
+    if (ok && h.asset_size) {
+        const uint32_t n = h.asset_size < APP_ASSET_MAX ? h.asset_size : APP_ASSET_MAX;
+        uint32_t crc;
+        PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + APP_ASSET_OFFSET, ws, n);
+        ok = app_assets_crc(slot, &h, ws, &crc) && (uint16_t)crc == h.asset_crc;
     }
     app_leaf_dir_t root = { .root_crc32 = h.code_crc32, .root_size = (uint16_t)h.code_size };
     app_state.leaf_count = 0u;
     app_state.leaf_cur   = APP_LEAF_NONE;
     memset(&app_log, 0, sizeof(app_log));   /* no record log until this app opens its own */
     if (ok && (h.flags & APP_FLAG_PAGED))
-        ok = app_leaf_open(code, &h, &root);
+        ok = app_leaf_open(slot, &h, &root);
     memset(ws, 0, APP_OVERLAY_MAX);
     if (ok) {
-        PY25Q16_ReadBuffer(code + root.root_off, ws, root.root_size);
-        ok = MB_Crc32Bytes(ws, root.root_size) == root.root_crc32;
+        ok = app_span(slot, APP_CODE_OFFSET + root.root_off, ws, root.root_size,
+                      APP_SPAN_READ) &&
+             MB_Crc32Bytes(ws, root.root_size) == root.root_crc32;
     }
 
     if (!ok) {
@@ -2290,9 +2445,11 @@ static uint8_t app_launch(uint8_t slot)
     __DSB();
     __ISB();
 
-    app_state.run_slot   = slot;   /* for cfg_load / cfg_save / asset_read */
-    app_state.asset_size = h.asset_size;
-    app_state.cfg_len    = 0;
+    app_state.run_slot     = slot;   /* for cfg_load / cfg_save / asset_read */
+    app_state.asset_size   = h.asset_size;
+    app_state.asset_sector = (uint8_t)(1u + code_sectors);
+    app_state.log_sectors  = (uint8_t)APP_LOG_SECTORS(h.flags);
+    app_state.cfg_len      = 0;
     app_config_proxy_resolve();
     app_rng_mix();
 #ifdef ENABLE_FMRADIO
@@ -2370,7 +2527,7 @@ static uint8_t app_launch(uint8_t slot)
     /* A capture the app left open must not keep PA4 and the DAC. */
     app_af_capture_close();
 #ifdef ENABLE_FEAT_K10_GPS
-    GPS_SetSky(false);   /* back to GGA + RMC if Sky View left GSA/GSV on */
+    GPS_SetSky(false);   /* back to GGA + RMC if GPS Info left GSA/GSV on */
 #endif
 #ifdef ENABLE_FEAT_F4HWN_APRS
     /* Only the visible APRS app restarts the resident cadence. A silent
@@ -2385,7 +2542,7 @@ static uint8_t app_launch(uint8_t slot)
 
     /* First thing after the app: nothing has drawn over its last screen yet. */
     if (!app_state.silent_service && (h.flags & APP_FLAG_SAVE_SCREEN))
-        app_screen_save(APP_SLOT_BASE(slot), h.asset_size, ws);
+        app_screen_save(slot, h.asset_size, ws);
 
     if (!app_state.silent_service)
         APP_ModalScreenSaverExit();
@@ -2591,41 +2748,53 @@ uint8_t APP_ResumeOverlay(void)
     return slot;
 }
 
+/* The logical span of a slot, for the host: its header page and the sectors
+ * its map lists (bounds checked sector by sector by app_span). */
 uint8_t APP_SlotRead(uint8_t slot, uint32_t offset, void *data, uint16_t len)
 {
     if (slot >= APP_SLOT_COUNT)
         return APP_ERR_SLOT;
-    const uint32_t size = APP_SLOT_SIZE(slot);
-    if (!len || offset > size || len > size - offset)
+    if (!len || offset > APP_SECTOR_SIZE * (1u + APP_MAP_MAX) - len)
         return APP_ERR_SIZE;
-    PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + offset, data, len);
-    return APP_OK;
+    return app_span(slot, offset, data, len, APP_SPAN_READ) ? APP_OK : APP_ERR_SIZE;
 }
 
 uint8_t APP_SlotErase(uint8_t slot, bool preserve_config)
 {
     if (slot >= APP_SLOT_COUNT)
         return APP_ERR_SLOT;
-    uint32_t base = APP_SLOT_BASE(slot);
+    const uint32_t base = APP_SLOT_BASE(slot);
     /* An update erases the slot before the host rewrites it: keep the config
      * and its owner tag across the erase (an untagged config is given the
      * installed app's name), so that the same app finds its settings again.
      * The logical order is kept as well. An untagged config no valid app
-     * claims is dropped: any app would read it as its own (app_cfg_load). */
+     * claims is dropped: any app would read it as its own (app_cfg_load).
+     * Only the header page is erased: the pages its map listed are free from
+     * then on, and the next install erases the ones it takes.
+     * Only this format's own bytes are kept: those of a valid app, or of a
+     * header page an interrupted update left blank (its header comes last).
+     * Any other page (a header of the fixed slots, their code) holds no
+     * config nor order of ours, only bytes that would read as such. */
     uint8_t keep[APP_ORDER_OFFSET + 1u - APP_CONFIG_OFFSET];
     uint8_t *const owner = keep + (APP_CONFIG_OWNER_OFFSET - APP_CONFIG_OFFSET);
     app_header_t h;
+    bool valid = false;
+    if (preserve_config) {
+        valid = app_read_validated_header(slot, &h) == APP_OK;   /* reads h first */
+        for (uint32_t i = 0; !valid && preserve_config && i < sizeof(h); i++)
+            if (((const uint8_t *)&h)[i] != 0xFFu)
+                preserve_config = false;
+    }
     if (preserve_config) {
         PY25Q16_ReadBuffer(base + APP_CONFIG_OFFSET, keep, sizeof(keep));
         if (*owner == 0xFFu) {
-            if (app_read_validated_header(slot, &h) == APP_OK)
+            if (valid)
                 memcpy(owner, h.name, APP_NAME_LEN);
             else
                 memset(keep, 0xFF, APP_CONFIG_OWNER_OFFSET - APP_CONFIG_OFFSET);
         }
     }
-    for (uint32_t off = 0; off < APP_SLOT_SIZE(slot); off += APP_SECTOR_SIZE)
-        PY25Q16_SectorErase(base + off);
+    PY25Q16_SectorErase(base);
     PY25Q16_InvalidateCache();
     if (preserve_config) {
         PY25Q16_WriteBuffer(base + APP_CONFIG_OFFSET, keep, sizeof(keep), false);
@@ -2635,17 +2804,35 @@ uint8_t APP_SlotErase(uint8_t slot, bool preserve_config)
     return APP_OK;
 }
 
+/* Erase the pages the slot's map lists, once the host wrote that map and
+ * before it writes the code. The host picked them free: the firmware does
+ * not check them against the other apps' maps (an app the host broke is
+ * refused at launch by its CRCs). */
+uint8_t APP_SlotErasePages(uint8_t slot)
+{
+    if (slot >= APP_SLOT_COUNT)
+        return APP_ERR_SLOT;
+    app_map_t *const m = (app_map_t *)PY25Q16_OverlayBuffer();
+    PY25Q16_InvalidateCache();
+    if (!app_map_read(slot, m))
+        return APP_ERR_SIZE;
+    for (uint32_t i = 0; i < m->count; i++)
+        PY25Q16_SectorErase(APP_PAGE_BASE(m->page[i]));
+    PY25Q16_InvalidateCache();
+    return APP_OK;
+}
+
 uint8_t APP_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_t len)
 {
     if (slot >= APP_SLOT_COUNT)
         return APP_ERR_SLOT;
-    const uint32_t size = APP_SLOT_SIZE(slot);
-    if (offset > size || len > size - offset)
+    if (offset > APP_SECTOR_SIZE * (1u + APP_MAP_MAX) ||
+        len > APP_SECTOR_SIZE * (1u + APP_MAP_MAX) - offset)
         return APP_ERR_SIZE;
-    PY25Q16_WriteBuffer(APP_SLOT_BASE(slot) + offset, data, len, false);
+    const bool ok = app_span(slot, offset, (void *)data, len, APP_SPAN_WRITE);
     PY25Q16_InvalidateCache();
     app_state.shortcuts_cached = false;
-    return APP_OK;
+    return ok ? APP_OK : APP_ERR_SIZE;
 }
 
 #endif /* ENABLE_FEAT_F4HWN_OVERLAY_APPS */

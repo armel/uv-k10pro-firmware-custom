@@ -14,7 +14,7 @@ static bool profile_ok(const uint8_t *p)
     memcpy(&magic,p,sizeof magic);
     if(magic!=APRS_PROFILE_MAGIC || p[APRS_PROFILE_COMMENT_LEN]>APRS_COMMENT_MAX ||
        (p[APRS_PROFILE_ROUTE]>>4)>APRS_PATH_MAX || p[APRS_PROFILE_SYMBOL]>=SYM_COUNT ||
-       p[APRS_PROFILE_HEMI]>3u ||
+       (p[APRS_PROFILE_HEMI]>>APRS_OVERLAY_SHIFT)>APRS_OVERLAY_MAX ||
        p[APRS_PROFILE_CALL_LEN]>APRS_CALL_MAX) return false;
     return true;
 }
@@ -112,10 +112,16 @@ static void build_beacon(const uint8_t *p,uint8_t k)
         const uint32_t lon=gps.lon_cas<0?(uint32_t)-gps.lon_cas:(uint32_t)gps.lon_cas;
         coordinate(position,lat,false);
         coordinate(position+LAT_DIGITS,lon,true);
-        hemi=(uint8_t)((gps.lat_cas<0?1u:0u)|(gps.lon_cas<0?2u:0u));
+        hemi=(uint8_t)((hemi&~APRS_HEMI_MASK)|(gps.lat_cas<0?1u:0u)|
+                       (gps.lon_cas<0?2u:0u));
     }
     uint8_t symbol[2];
     aprs.A->asset_read((uint16_t)(SYM_CODES+p[APRS_PROFILE_SYMBOL]*2u),symbol,2u);
+    const uint8_t overlay=(uint8_t)(p[APRS_PROFILE_HEMI]>>APRS_OVERLAY_SHIFT);
+    if(symbol[0]=='\\' && overlay){
+        symbol[0]=(uint8_t)APRS_OVERLAY_CHAR(overlay);
+        aprs.tx_overlay=symbol[0];
+    }
     f[k++]='!';
     k=(uint8_t)(put_coordinate(f+k,position,LAT_DIGITS,(hemi&1u)?'S':'N')-f);
     f[k++]=symbol[0];
@@ -195,6 +201,7 @@ static bool service(void)
 {
     const uint8_t *p=aprs.w->store.profile;
     aprs.tx_len=0u;
+    if(aprs.build_kind==APRS_BUILD_BEACON) aprs.tx_overlay=0u;
     aprs.w->page.tx.preview_len=0u;
     if(!profile_ok(p)) return false;
     uint8_t k=header(p);
@@ -218,6 +225,38 @@ static bool service(void)
     return aprs.tx_len!=0u;
 }
 
+/* Launch, before any screen (the root's code is resident with every page, this
+ * bank only now): the profile and TX settings, then the silent service job the
+ * firmware may have queued. That job is the whole run: aprs.running cleared,
+ * app_main returns without touching the UI. */
+static void boot(uint8_t held_key,bool resume)
+{
+    (void)held_key; (void)resume;
+    const app_api_t *A=aprs.A;
+    aprs_workspace_t *w=aprs.w;
+    w->message.id=1u;
+    aprs.tx_level=LVL_DEF;
+    /* Asset offset zero points back into this app's profile + TX settings. */
+    A->cfg_load((uint8_t *)&w->store,sizeof w->store);
+    const uint8_t *c=w->store.config;
+    if(c[0]==APRS_TX_CFG_MAGIC){
+        aprs.tx_level=c[APRS_TX_CFG_LEVEL];
+        aprs.tx_twist=(int8_t)c[APRS_TX_CFG_TWIST];
+        aprs.tx_view=c[APRS_TX_CFG_VIEW];
+        aprs.tx_interval=c[APRS_TX_CFG_INTERVAL];
+    }
+
+    const app_aprs_tx_job_t *job=&w->page.tx.job;
+    if(A->aprs_ctl(APP_APRS_TX_JOB,0u,(void *)job)!=(int32_t)sizeof(*job)) return;
+    aprs.running=false;
+    aprs.build_kind=job->kind==APP_APRS_TX_JOB_BEACON?APRS_BUILD_BEACON:
+                    job->kind==APP_APRS_TX_JOB_ACK?APRS_BUILD_ACK:0u;
+    bool sent=false;
+    if(service() && A->aprs_ctl(APP_APRS_TX_GUARD,0u,NULL)>0)
+        sent=aprs_modem_send();
+    A->aprs_ctl(APP_APRS_TX_DONE,sent?1u:0u,NULL);
+}
+
 const aprs_leaf_ops_t aprs_transport_ops APRS_LEAF_OPS={
-    .enter=NULL,.step=NULL,.leave=NULL,.service=service
+    .enter=boot,.step=NULL,.leave=NULL,.service=service
 };

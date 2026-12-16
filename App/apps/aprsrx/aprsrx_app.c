@@ -125,7 +125,7 @@ void *memcpy(void *d, const void *s, size_t n) {
 /* ---- formatting ---- */
 /* Share the string-copy loop across the display formatters. */
 #ifdef APRS_BIG_APP
-#define put aprs_puts
+#define put aprs_put
 #else
 __attribute__((noinline))
 static char *put(char *o,const char *s){ while(*s)*o++=*s++; return o; }
@@ -179,18 +179,7 @@ static void drawSymbol(void){
         if(t<'0' || t=='\\') return;
         t='\\';
     }
-    aprs_draw_symbol(index,SYM_X,4u,1u);
-    if(t!=g.symTable){
-        /* Asset supplies page 4 of the 7x9 frame. Derive its two low page-5
-         * bits while clearing the bottom/right gutter and preserving the base
-         * symbol below it; the firmware's asset-backed 3x5 service draws the
-         * qualifier in the cleared centre. */
-        uint8_t *top=A->fb[4u]+SYM_X,*bottom=A->fb[5u]+SYM_X;
-        A->asset_read(RX_OVERLAY_BADGE,top,RX_OVERLAY_BADGE_LEN);
-        aprs_overlay_bottom(top,bottom);
-        str[0]=(char)g.symTable; str[1]='\0';
-        A->print_tiny(str,SYM_X+2u,35u,false,true);
-    }
+    aprs_draw_symbol(index,t!=g.symTable?g.symTable:0);
 #else
     uint8_t hit[3];
     uint8_t t=g.symTable;
@@ -297,6 +286,27 @@ static bool micType(uint8_t t){ return t=='`'||t=='\''||t==0x1Cu||t==0x1Du; }
  * sonde apps. draw() cleared the target before. ---- */
 _Static_assert(offsetof(geonav_handoff_t,lon_cas)==offsetof(geonav_handoff_t,lat_cas)+4u,
                "posRows() stores the latitude, then the longitude");
+/* One half at r: the latitude "DDMM.hh" + N/S (h = 0) or the longitude
+ * "DDDMM.hh" + E/W (h = 1), in signed centi-arcseconds; 1, never a result (a
+ * multiple of 60), for a bad digit, hemisphere or range. Called once per half:
+ * GCC otherwise unrolls posRows() into two copies of this parser. */
+__attribute__((noinline))
+static int32_t posHalf(const uint8_t *r,unsigned h){
+    uint32_t deg=0, n=0;
+    for(unsigned k=0;k<7u+h;k++){
+        if(k==2u+h){ deg=n; n=0; }        /* degrees done: MMhh next */
+        if(k==4u+h) continue;             /* the '.' */
+        uint32_t x=(uint8_t)(r[k]-'0');
+        if(x>9u) return 1;
+        n=n*10u+x;
+    }
+    uint32_t v=(deg*6000u+n)*60u;         /* 999 degrees at most: no wrap */
+    uint8_t l=r[7u+h];
+    bool neg=l==(uint8_t)('S'+4u*h);      /* S, then W */
+    if(n>=6000u || v>(32400000u<<h) || (!neg && l!=(uint8_t)('N'-9u*h))) return 1;
+    return neg?-(int32_t)v:(int32_t)v;
+}
+
 __attribute__((noinline))
 static char *posRows(const uint8_t *q){
     char *o=str;
@@ -310,20 +320,9 @@ static char *posRows(const uint8_t *q){
      * the hemisphere letter follows each half. */
     int32_t *t=(int32_t *)((uint8_t *)g.target+offsetof(geonav_handoff_t,lat_cas));
     for(unsigned h=0;h<2u;h++){
-        const uint8_t *r=q+9u*h;
-        uint32_t deg=0, n=0;
-        for(unsigned k=0;k<7u+h;k++){
-            if(k==2u+h){ deg=n; n=0; }        /* degrees done: MMhh next */
-            if(k==4u+h) continue;             /* the '.' */
-            uint32_t x=(uint8_t)(r[k]-'0');
-            if(x>9u) return o;
-            n=n*10u+x;
-        }
-        uint32_t v=(deg*6000u+n)*60u;         /* 999 degrees at most: no wrap */
-        uint8_t l=r[7u+h];
-        bool neg=l==(uint8_t)('S'+4u*h);      /* S, then W */
-        if(n>=6000u || v>(32400000u<<h) || (!neg && l!=(uint8_t)('N'-9u*h))) return o;
-        t[h]=neg?-(int32_t)v:(int32_t)v;
+        int32_t v=posHalf(q+9u*h,h);
+        if(v==1) return o;
+        t[h]=v;
     }
     if(t[0]|t[1]) g.target->flags=GEONAV_HAS_POS;
     return o;
@@ -390,14 +389,20 @@ static void drawMicE(const uint8_t *f,unsigned i,unsigned end,const char *s){
     }
     o=str;
     if(end-j>=4 && f[j+3]=='}'){
-        int32_t alt=(((int32_t)f[j]-33)*91+((int32_t)f[j+1]-33))*91+((int32_t)f[j+2]-33)-10000;
-        if((g.target->flags&GEONAV_HAS_POS) && f[j]>=33u && f[j]<=123u &&
-           f[j+1]>=33u && f[j+1]<=123u && f[j+2]>=33u && f[j+2]<=123u){
+        int32_t alt=0;
+        bool ok=(g.target->flags&GEONAV_HAS_POS)!=0;
+        for(unsigned k=0;k<3u;k++){
+            int32_t d=(int32_t)f[j++]-33;     /* a base-91 digit: '!' to '{' */
+            if((uint32_t)d>90u) ok=false;
+            alt=alt*91+d;
+        }
+        alt-=10000;
+        if(ok){
             g.target->alt_m=alt;
             g.target->flags|=GEONAV_HAS_ALT;
         }
         o=puti(o,alt); *o++='m'; *o++=' ';
-        j+=4u;
+        j++;                                  /* the '}' */
     }
     textRows(o,f,j,end);
 }
@@ -439,17 +444,17 @@ static void draw(void){
     const app_aprs_frame_t *frame=g.frame;   /* len 0: no frame */
     uint8_t *b=A->fb[0];
 #ifdef APRS_BIG_APP
-    A->asset_read(RX_UI,s,UI_SIZE);
+    aprs_page_begin(s,RX_UI,UI_SIZE,(uint8_t)(2u+T_TITLE_CHARS*4u));
 #else
     A->asset_read(0,s,UI_SIZE);
-#endif
     A->display_clear();
     A->status_clear();
+    A->print_inverse(s+T_TITLE,2,0,true,true,(uint8_t)(2u+T_TITLE_CHARS*4u));
+    A->draw_battery();
+#endif
     g.vrow=8;                            /* the body starts under the source */
     g.symTable=0;
     memset(g.target,0,sizeof *g.target);
-    A->print_inverse(s+T_TITLE,2,0,true,true,(uint8_t)(2u+T_TITLE_CHARS*4u));
-    A->draw_battery();
 
     if(!frame->len)                      /* no frame yet: a capsule, as APRS TX's TRANSMIT */
         A->print_inverse(s+T_WAIT,WAIT_CAPS_X,0,true,true,(uint8_t)(WAIT_CAPS_X+T_WAIT_CHARS*4u));
@@ -657,8 +662,8 @@ static void rx_enter(uint8_t held_key,bool resume){
     g.running=true;
     g.cw=aprs.rx_view;
     g.spk=aprs.rx_speaker;
-    g.cur=0; g.top=0; g.refresh=0; g.busyFor=0;
-    g.target->flags=0;
+    /* memset() cleared cur, top, refresh and busyFor; load() clears the
+     * target flags; open_screen() unlocked the navigation. */
     A->backlight_on();
     A->set_af(APP_AF_FM);
     A->delay_ms(50u);
@@ -666,7 +671,6 @@ static void rx_enter(uint8_t held_key,bool resume){
     g.rx=A->aprs_ctl(APP_APRS_POLL,0u,NULL);
     load();
     g.redraw=REDRAW_ON;
-    aprs.nav_locked=false;
 }
 
 static uint8_t rx_step(uint8_t key){
@@ -688,16 +692,9 @@ static uint8_t rx_step(uint8_t key){
     return g.running?APRS_ACT_NONE:APRS_ACT_EXIT;
 }
 
-static void rx_leave(void){
-    aprs.rx_view=g.cw;
-    aprs.rx_speaker=g.spk;
-    /* Nothing polls on TX and Edit, nor during a transmission: no sampling. */
-    g.A->aprs_ctl(APP_APRS_RX_STOP,0u,NULL);
-    g.A->set_af(APP_AF_MUTE);
-    g.A->audio_path(false);
-}
-
+/* rx_step() keeps aprs.rx_view and aprs.rx_speaker current after each key:
+ * leaving only stops the receiver, as Messages does. */
 const aprs_leaf_ops_t aprs_rx_ops APRS_LEAF_OPS={
-    .enter=rx_enter,.step=rx_step,.leave=rx_leave,.service=NULL
+    .enter=rx_enter,.step=rx_step,.leave=aprs_rx_leave,.service=NULL
 };
 #endif

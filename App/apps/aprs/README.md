@@ -1,8 +1,8 @@
 # APRS — unified application
 
 `APRS.app` brings together in a single application the features previously
-split between APRS RX, APRS TX and APRS Edit, and adds APRS messaging with
-acknowledgement tracking.
+split between APRS RX, APRS TX, APRS Edit and APRS DIGI, and adds APRS
+messaging with acknowledgement tracking.
 
 It can:
 
@@ -10,13 +10,13 @@ It can:
 - transmit a position beacon;
 - compose an APRS message and wait for its `ackNN`;
 - edit the station callsign, SSID, fallback position, path, symbol and comment;
+- repeat `WIDE1-1` (and optionally `WIDE2-1`) frames as a fill-in digipeater;
 - silently provide the periodic beacons and automatic ACKs requested by the
   firmware in the background.
 
-The application uses a **paged big slot**. The former `APRS RX.app`,
-`APRS TX.app` and `APRS Edit.app` applications are no longer required.
-`APRSDIGI.app` remains an independent, optional application. GeoNav is also
-optional; APRS RX uses it only to open a received position on a map.
+The application is **paged**. The former `APRS RX.app`, `APRS TX.app`,
+`APRS Edit.app` and `APRSDIGI.app` applications are no longer required. GeoNav
+remains optional; APRS RX uses it only to open a received position on a map.
 
 ## Resident settings
 
@@ -25,8 +25,8 @@ Three firmware settings complement the application:
 | Setting | Function |
 |---|---|
 | `AprsRx` | Listen for and log APRS frames in the background, even while the application is closed |
-| `AprsAck` | Automatically acknowledge numbered messages addressed to the station |
-| `AprsBcn` | Continue in the background using the beacon interval saved by APRS TX |
+| `AprsAk` | Automatically acknowledge numbered messages addressed to the station |
+| `AprsBn` | Continue in the background using the beacon interval saved by APRS TX |
 
 Opening APRS RX starts the decoder even when `AprsRx` is disabled. After the
 application closes, however, listening continues only when `AprsRx` is
@@ -34,19 +34,22 @@ enabled.
 
 ## General navigation
 
-The three operational screens form a cycle. APRS Edit remains a modal editor
-opened from the current screen.
+The three operational screens form a cycle. APRS Edit and APRS DIGI are modal
+screens opened from the current one.
 
 | Key | Function |
 |---|---|
 | `A/B` | APRS RX → APRS TX → APRS MSG → APRS RX |
 | `BAND` | Open APRS Edit from RX, TX or MSG |
+| `V/M` | Open APRS DIGI from RX, TX or MSG |
 | `EXIT` from the APRS Edit index | Return to the screen that opened the editor |
+| `V/M` or `EXIT` from APRS DIGI | Stop the digipeater and return to the screen that opened it |
 | `EXIT` from RX, TX or MSG | Close APRS completely |
 | `PTT` | No APRS action; PTT never starts a transmission |
 
-`A/B` and `BAND` are disabled inside APRS Edit. While editing a field, first
-confirm or cancel it to return to the index.
+`A/B`, `BAND` and `V/M` are disabled inside APRS Edit; `A/B` and `BAND` inside
+APRS DIGI. While editing a field, first confirm or cancel it to return to the
+index.
 
 ## APRS RX
 
@@ -106,7 +109,7 @@ The upper capsule shows the selected interval (`1m`, `5m`, etc.) and displays
 number of frames sent since launch.
 
 The interval runs while the TX screen remains open. After the application
-closes, the firmware continues it silently only when `AprsBcn` is enabled. The
+closes, the firmware continues it silently only when `AprsBn` is enabled. The
 level, twist, display mode and interval are persistent and shared by visible
 and silent transmissions.
 
@@ -119,9 +122,8 @@ the last character.
 
 | Key | Function |
 |---|---|
-| `V/M` | Toggle between destination and message body |
-| `UP` | Select the destination directly |
-| `DOWN` | Select the message body directly |
+| `UP` | Select the destination |
+| `DOWN` | Select the message body |
 | `0`…`9` | Multi-tap or numeric input, depending on the current mode |
 | `*` on the destination | Toggle between `ABC` and `123` |
 | `*` on the message body | Cycle through `ABC`, `abc` and `123` |
@@ -129,7 +131,11 @@ the last character.
 | `M (MENU)` | Send the message |
 | `A/B` | Return to APRS RX to browse complete frames |
 | `BAND` | Edit the profile in APRS Edit |
+| `V/M` | Open APRS DIGI |
 | `EXIT` | Close APRS |
+
+The bottom capsule reminds the other field's key: `DOWN TEXT` on the
+destination, `UP TO` on the message body.
 
 The multi-tap keypad uses these groups:
 
@@ -155,6 +161,52 @@ changes the capsule to `ACK`. Other possible states are `BAD DEST`, `EMPTY`,
 callsign, and `NOT SENT` for an emission failure. The draft contents survive
 screen changes but are not retained after the application closes.
 
+## APRS DIGI
+
+APRS DIGI is a deliberately limited fill-in digipeater on the firmware's APRS
+receiver, which it runs whether or not `AprsRx` is enabled. It starts in `W1`;
+`1` switches between:
+
+- `W1`: only `WIDE1-1` is accepted;
+- `W12`: both `WIDE1-1` and `WIDE2-1` are accepted.
+
+The mode shows in a capsule in the status bar and is not saved. In either
+mode:
+
+- the first unused path address must be `WIDE1-1`, or `WIDE2-1` in `W12`;
+- it is replaced in place by the digipeater callsign with SSID 3 and the H
+  bit; source, destination, remaining path and information are kept, and the
+  FCS is recalculated;
+- the eight most recent logical packets are suppressed for up to 30 seconds,
+  ignoring path and FCS;
+- a frame already carrying this digipeater callsign with its H bit is dropped,
+  as is a frame longer than 255 bytes;
+- only one frame waits for transmission. The channel must stay squelch-closed
+  for a randomized 100-227 ms first, so set a non-zero squelch; the frame is
+  dropped after 3 seconds, or cancelled when another digipeater is heard
+  repeating it meanwhile.
+
+The digipeater identifies as the profile callsign with SSID `-3`, or the
+boot-message callsign when the profile says `AUTO`; the profile SSID is
+ignored, so it never shares the beacon's address. Repeats use the APRS TX
+level and twist, and do not count in its `sent` figure. Frames heard while
+the digipeater runs stay unread for APRS RX.
+
+The screen shows the digipeater callsign, the accepted UI frames (`RX`) and
+transmitted repeats (`DIGI`), then logical duplicates (`DUP`) and every other
+drop (`DROP`), the receive frequency and the RSSI of the last decoded frame.
+The state capsule reads `WAIT`, `HOLD` (a frame waits for a clear channel),
+`TX`, `DENIED` (transmission refused) or `NO CALL` (no usable callsign: the
+page then only waits for `V/M` or `EXIT`).
+
+| Key | Function |
+|---|---|
+| `1` | Switch between `W1` and `W12` |
+| `V/M` / `EXIT` | Stop the digipeater and return to RX, TX or MSG |
+
+`WIDE2-2` and all higher hop counts remain unsupported. The bench tests in
+`../aprsdigi/README.md` apply unchanged.
+
 ## APRS Edit
 
 APRS Edit has a seven-entry index: `Call`, `SSID`, `Lat`, `Lon`, `Path`,
@@ -176,8 +228,8 @@ APRS Edit application is required.
 | `M (MENU)` | Confirm and save the field, then return to the index |
 | `EXIT` | Discard all changes to the current field, then return to the index |
 | `UP` / `DOWN` | Move the cursor or cycle through values, depending on the field |
-| `F` | Erase the character before the cursor in `Call` or `Comm.` |
-| `*` | Change the input mode or hemisphere, depending on the field |
+| `F` | Erase the character before the cursor in `Call` or `Comm.`, or clear a symbol overlay |
+| `*` | Change the input mode or hemisphere, or cycle a symbol overlay |
 | `0`…`9` | Enter a character or value, or jump through the symbol list |
 
 Each field behaves as follows:
@@ -188,7 +240,7 @@ Each field behaves as follows:
 | `SSID` | `0`…`9` sets the value directly; `UP`/`DOWN` covers the full 0…15 range |
 | `Lat` / `Lon` | Number keys replace the current digit and advance; `UP`/`DOWN` moves the cursor; `*` toggles N/S or E/W. An invalid coordinate cannot be confirmed |
 | `Path` | `UP`/`DOWN` cycles through `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1`, `ARISS`, `WIDE2-2` and `WIDE1-1,WIDE2-2` |
-| `Symbol` | `UP`/`DOWN` cycles through the 49 symbols; `0`…`9` jumps to positions 1, 6, 11…46 |
+| `Symbol` | `UP`/`DOWN` cycles through the 49 base symbols; `0`…`9` jumps to positions 1, 6, 11…46. On an alternate-table (`\`) base, `*` cycles no overlay, `0`…`9`, `A`…`Z`; `F` clears it. The selected pair and the framed 3×5 tag are previewed exactly as transmitted |
 | `Comm.` | 64 editable comment characters; `*` cycles through `ABC`, `abc`, `123`; holding a number key inserts its digit directly |
 
 Each confirmed field is saved independently. `EXIT` inside a field restores
@@ -215,16 +267,24 @@ application change is produced.
 
 ## Technical organisation
 
-The paged root owns the single event loop. Five leaves are loaded in turn:
+The paged root owns the single event loop. Seven leaves are loaded in turn:
 
 1. RX display and controls;
 2. message composition;
 3. TX display and controls;
-4. the AX.25 codec and AFSK modem shared by beacons, messages and ACKs;
-5. the profile editor.
+4. the AX.25 codec and AFSK modem shared by beacons, messages, ACKs and
+   digipeated frames;
+5. the profile editor's input and validation;
+6. the profile editor's renderer, loaded only when a redraw is pending;
+7. the digipeater: its policy, duplicate suppression and display.
 
-One workspace is shared by all screens. The large RX, TX and Edit objects form
-a union on the stack, while leaf-local states share one 48-byte root slot. The
+One workspace is shared by all screens. The large RX, TX, Edit and DIGI
+objects form a union on the stack, while leaf-local states share one 48-byte root slot. The
+root's state is linked apart (`.app_bss`, NOLOAD): the loader zeroes the
+overlay before copying the root in, so it takes no bytes of the image. The
+root also holds what several leaves would otherwise each carry: the page
+header (UI texts, title capsule, battery), the receiver stop shared by RX and
+Messages, and the string copy. The
 resident APRS parser exposes the ID of the newest direct ACK, so the Messages
 leaf does not duplicate its AX.25 address and frame parsing. The
 49 20×20 symbols are stored as exactly 400 bits each and expanded directly
@@ -234,5 +294,10 @@ an APRS asset; its character uses the firmware's existing asset-backed 3×5
 print service.
 
 The persistent profile occupies 117 bytes and the TX settings another five
-bytes. GeoNav and APRS Digi can read the profile through the normal
-configuration proxy without owning a second copy of the station settings.
+bytes. GeoNav can read the profile through the normal configuration proxy
+without owning a second copy of the station settings.
+
+The digipeater's state, its queued frame first, takes the page union as is:
+it survives the transport bank, which the root loads to send that frame with
+the shared modem before resuming the page. The modem therefore sends the
+frame that opens the union, `tx.frame` or `digi.frame`.

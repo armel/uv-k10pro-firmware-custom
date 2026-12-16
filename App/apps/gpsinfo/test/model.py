@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Python model of skyview_app.c: the same parser and drawing, line for line,
+"""Python model of GPS Info (gpsinfo_app.c and its leaves): the same parser
+and drawing, line for line,
 on the real assets of gen_assets.py and the firmware fonts (af_lcd), fed with
 sample NMEA. Checks the parser on the CASIC and NMEA 4.1 talkers and writes
 the screens as a PNG with the glass aspect (pixels 5 wide, 6 tall).
@@ -26,6 +27,7 @@ C.update({name + "_LEN": size for name, _, size in lines})
 SAT_MAX, USED_MAX = 24, 24
 NONE, SYS_ANY, EL_NONE = -32768, 0xFF, 0xFF
 SYS_GPS, SYS_GLO, SYS_GAL, SYS_BDS, SYS_QZS = range(5)
+PAGE_POS, PAGE_SKY, PAGE_SYS = 0, 1, 2
 CX, CY = C["DIAL_R"], C["DIAL_CY"]
 BIG_X, TAG_X, HDOP_X, AZ_X, NAME_X = 66, 68, 88, 80, 76
 RULE_Y, ROW_Y, ROW_LAST, STATUS_MID = 26, 30, 46, 76
@@ -46,11 +48,11 @@ def ui_sys(sys_):
 class App:
     """state_t plus the app's functions."""
 
-    def __init__(self, avail=True):
+    def __init__(self, avail=True, tz=None):
         self.sat = []                    # dicts: sys prn el snr az
         self.used = []                   # (sys, prn)
         self.fix = 0                      # 0 none, 2/3 dimension, 4 generic
-        self.page = 0
+        self.page = PAGE_POS
         self.dirty = False
         self.sel = None                  # (sys, prn)
         self.avail = avail
@@ -58,6 +60,9 @@ class App:
         self.silent = False
         self.prev_gsa = False
         self.utc = ""
+        self.date = None                 # (day, month, year % 100)
+        self.pos = None                  # (lat, lon in 1e-5 degree, alt in m)
+        self.tz = tz                     # (zone minutes, dst) or None: UTC
         self.hdop = ""
         self.wait_s = 0
         self.line = ""
@@ -122,6 +127,7 @@ class App:
             self.fix = 0
             self.used = []
             self.hdop = ""
+            self.pos = None
 
     def parse_gsv(self, sys_):
         if sys_ == SYS_ANY:
@@ -174,6 +180,43 @@ class App:
             self.set_fix(0)
         elif quality > 0:
             self.set_fix(4)
+            lat, lon, alt = self.coordinate(2), self.coordinate(4), self.altitude()
+            self.pos = (lat, lon, alt) if NONE not in (lat, lon, alt) else None
+
+    def coordinate(self, n):
+        s = self.line + "\0"
+        ip = self.value(n)
+        h = self.field(n + 1)
+        if ip < 0 or h is None:
+            return NONE
+        p = self.field(n)
+        while s[p].isdigit():
+            p += 1
+        if s[p] == ".":
+            p += 1
+        frac = 0
+        for _ in range(5):
+            frac *= 10
+            if s[p].isdigit():
+                frac += int(s[p])
+                p += 1
+        v = (ip // 100) * 100000 + ((ip % 100) * 100000 + frac) // 60
+        return -v if s[h] in "SW" else v
+
+    def altitude(self):
+        s = self.line + "\0"
+        p = self.field(9)
+        if p is None:
+            return NONE
+        below = s[p] == "-"
+        p += below
+        if not s[p].isdigit():
+            return NONE
+        v = 0
+        while s[p].isdigit():
+            v = v * 10 + int(s[p])
+            p += 1
+        return -v if below else v
 
     def parse_rmc(self):
         s = self.line + "\0"
@@ -182,6 +225,9 @@ class App:
         while p is not None and i < 6 and s[p + i].isdigit():
             i += 1
         self.utc = s[p:p + 2] + ":" + s[p + 2:p + 4] + ":" + s[p + 4:p + 6] if i == 6 else ""
+        p = self.field(9)
+        d = s[p:p + 6] if p is not None else ""
+        self.date = (int(d[0:2]), int(d[2:4]), int(d[4:6])) if len(d) == 6 and d.isdigit() else None
         p = self.field(2)
         if p is not None and s[p] == "A":
             self.set_fix(4)
@@ -273,8 +319,8 @@ class App:
         return x, y
 
     def status(self):
-        if self.page:
-            sys_ = self.page - 1
+        if self.page >= PAGE_SYS:
+            sys_ = self.page - PAGE_SYS
             seen, used = self.count(sys_)
             t = "%s %d/%d" % (ui_sys(sys_), used, seen)
         else:
@@ -413,28 +459,103 @@ class App:
         self.status()
         if not self.avail:
             self.no_gnss()
-        elif self.page:
-            self.draw_bars(self.page - 1, self.selected())
-        else:
+        elif self.page >= PAGE_SYS:
+            self.draw_bars(self.page - PAGE_SYS, self.selected())
+        elif self.page == PAGE_SKY:
             self.draw_sky(self.selected())
+        else:
+            self.draw_position()
         return self.lcd
 
+    # ---- leaf2: the position page ----
+    def label(self, s, x, page):
+        self.lcd.print_inverse(s, x, page, False, x + len(s) * 4)
+
+    def value_row(self, key, v, page):
+        self.label(cstr(OFF[key]), 2, page)
+        assert len(v) * 7 <= 128 - 14, "position value runs into its tag"
+        self.lcd.print_normal(v, 128 - len(v) * 7, 0, page)
+
+    @staticmethod
+    def month_days(m, yy):
+        return 28 + (yy % 4 == 0) if m == 2 else 30 + ((m + (m > 7)) & 1)
+
+    def local_time(self):
+        hh, mm, ss = int(self.utc[0:2]), int(self.utc[3:5]), self.utc[6:8]
+        minutes = hh * 60 + mm
+        d, m, y = self.date if self.date else (0, 0, 0)
+        if self.tz:
+            minutes += self.tz[0] + (60 if self.tz[1] else 0)
+        if minutes < 0:
+            minutes += 1440
+            if d:
+                d -= 1
+                if d == 0:
+                    m -= 1
+                    if m == 0:
+                        m, y = 12, (y - 1 if y else 99)
+                    d = self.month_days(m, y)
+        elif minutes >= 1440:
+            minutes -= 1440
+            if d:
+                d += 1
+                if d > self.month_days(m, y):
+                    d = 1
+                    m += 1
+                    if m > 12:
+                        m, y = 1, (y + 1 if y < 99 else 0)
+        date = "%02d/%02d/%02d" % (d, m, y) if d else cstr(OFF["T_NO_DATE"])
+        return "%s %02d:%02d:%s" % (date, minutes // 60, minutes % 60, ss)
+
+    def zone(self):
+        s = cstr(OFF["T_UTC"])
+        if self.tz:
+            z, dst = self.tz
+            s += "%s%02d:%02d" % ("-" if z < 0 else "+", abs(z) // 60, abs(z) % 60)
+            if dst:
+                s += cstr(OFF["T_DST"])
+        return s
+
+    def draw_position(self):
+        s = self.local_time() if self.utc else cstr(OFF["T_NO_TIME"])
+        self.lcd.print_normal(s, 0, 127, 0)
+        ok = self.fix and self.pos
+        dash = cstr(OFF["T_DASH"])
+
+        def coord(v, deg, pos, neg):
+            a = abs(v)
+            return "%0*d.%05d%s" % (deg, a // 100000, a % 100000, neg if v < 0 else pos)
+        self.value_row("T_LAT", coord(self.pos[0], 2, "N", "S") if ok else dash, 2)
+        self.value_row("T_LON", coord(self.pos[1], 3, "E", "W") if ok else dash, 3)
+        self.value_row("T_ALT", "%d%s" % (self.pos[2], cstr(OFF["T_M"])) if ok else dash, 4)
+        z = self.zone()
+        self.label(z, 2, 6)
+        seen, used = self.count(SYS_ANY)
+        t = "%d/%d%s" % (used, seen, cstr(OFF["T_SAT"]))
+        assert 2 + len(z) * 4 < 126 - len(t) * 4, "zone and satellite tags overlap"
+        self.label(t, 126 - len(t) * 4, 6)
+
     def next_page(self):
-        for sys_ in range(self.page, C["SYS_COUNT"]):
+        if self.page == PAGE_POS:
+            self.page = PAGE_SKY
+            return
+        for sys_ in range(self.page - PAGE_SKY, C["SYS_COUNT"]):
             if self.count(sys_)[0]:
-                self.page = sys_ + 1
+                self.page = PAGE_SYS + sys_
                 return
-        self.page = 0
+        self.page = PAGE_POS
 
     def move(self, d):
         n = len(self.sat)
         i = self.selected()
+        if self.page == PAGE_POS:
+            return
         if i < 0:
             i = -1 if d > 0 else n
         for _ in range(n):
             i += d
             i = n - 1 if i < 0 else 0 if i >= n else i
-            if not self.page or self.sat[i]["sys"] == self.page - 1:
+            if self.page == PAGE_SKY or self.sat[i]["sys"] == self.page - PAGE_SYS:
                 self.sel = (self.sat[i]["sys"], self.sat[i]["prn"])
                 return
 
@@ -536,7 +657,7 @@ def check(cond, msg):
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else "skyview_model.png"
+    out = sys.argv[1] if len(sys.argv) > 1 else "gpsinfo_model.png"
     screens = []
 
     a = App()
@@ -547,6 +668,14 @@ def main():
           "3D fix, HDOP 0.9, UTC 14:32:07")
     a.feed(epoch_casic(SKY))
     check(len(a.sat) == 17 and len(a.used) == 12, "a second epoch replaces, no duplicates")
+    check(a.pos == (4885390, 235946, 52) and a.date == (10, 12, 26),
+          "GGA 4851.2345N 00221.5678E 52.8 M, RMC 101226")
+    a.tz = (60, 1)                          # GpsTZ UTC+01:00, GpsDST on
+    pos_a = a.draw()
+    check(a.local_time() == "10/12/26 16:32:07" and a.zone() == "UTC+01:00 DST",
+          "position page: local time UTC+1 with DST")
+    screens.append(pos_a)
+    a.page = PAGE_SKY
     sky_a = a.draw()
     screens.append(sky_a)
 
@@ -554,7 +683,22 @@ def main():
     b.feed(epoch_nmea41(SKY))
     check(len(b.sat) == 17 and sum(b.is_used(s) for s in b.sat) == 12,
           "NMEA 4.1 (GBGSV, GNGSA + system ID, GSV signal ID) gives the same sky")
+    b.page = PAGE_SKY
     check(b.draw().rows() == sky_a.rows(), "NMEA 4.1 screen identical to the CASIC one")
+
+    tz = App(tz=(-210, 0))                    # UTC-03:30, across midnight and a year
+    tz.feed([nmea("GNGGA,013000.000,3348.1234,S,15112.5000,W,1,08,1.1,-12.4,M,47.3,M,,"),
+             nmea("GNRMC,013000.000,A,3348.1234,S,15112.5000,W,0.00,0.00,010127,,,A")])
+    check(tz.local_time() == "31/12/26 22:00:00", "UTC-03:30 goes back to 31/12/26")
+    check(tz.pos == (-3380205, -15120833, -12), "south, west and below sea level")
+    screens.append(tz.draw())
+    leap = App(tz=(840, 0))
+    leap.feed([nmea("GNRMC,120000.000,A,,,,,0.00,0.00,280228,,,A")])
+    check(leap.local_time() == "29/02/28 02:00:00", "UTC+14:00 lands on 29/02 of a leap year")
+    leap.tz = None
+    check(leap.local_time() == "28/02/28 12:00:00" and leap.zone() == "UTC",
+          "no GpsTZ from the firmware: UTC")
+    screens.append(App().draw())              # no sentence yet: dashes
 
     # The loop redraws when dirty, between sentences (each takes ~70 ms at
     # 9600 baud): every redraw of a steady second must show the whole sky.
@@ -584,7 +728,7 @@ def main():
     lost = App()
     lost.feed(epoch_casic(SKY))
     lost.feed([nmea("GNGGA,143208.000,,,,,0,00,25.5,,,,,,")])
-    check(not lost.fix and not lost.used and not lost.hdop,
+    check(not lost.fix and not lost.used and not lost.hdop and not lost.pos,
           "GGA quality 0 clears a previous fix and its used satellites")
 
     lost_rmc = App()
@@ -593,25 +737,31 @@ def main():
     check(not lost_rmc.fix and not lost_rmc.used,
           "RMC V clears a previous fix and its used satellites")
 
+    a.page = PAGE_POS
+    a.move(+1)
+    check(a.sel is None, "nothing to select on the position page")
+    a.page = PAGE_SKY
     for _ in range(4):
         a.move(+1)
     check(a.sel == (SYS_GPS, 13), "4 x next (nav_dir +1) selects G13")
     screens.append(a.draw())
 
     pages = []
-    for _ in range(3):
+    a.page = PAGE_POS
+    for _ in range(4):
         a.next_page()
         pages.append(a.page)
-    check(pages == [SYS_GPS + 1, SYS_BDS + 1, 0], "MENU: dial -> GPS -> BDS -> dial")
-    a.page = SYS_GPS + 1
+    check(pages == [PAGE_SKY, PAGE_SYS + SYS_GPS, PAGE_SYS + SYS_BDS, PAGE_POS],
+          "MENU: position -> dial -> GPS -> BDS -> position")
+    a.page = PAGE_SYS + SYS_GPS
     screens.append(a.draw())                 # GPS page, G13 selected
-    a.page = SYS_BDS + 1
+    a.page = PAGE_SYS + SYS_BDS
     a.move(+1)
     check(a.sel == (SYS_BDS, 6), "on the BDS page UP moves among BeiDou only")
     a.sel = None
     screens.append(a.draw())
 
-    a.page = 0
+    a.page = PAGE_SKY
     a.sel = (SYS_BDS, 43)
     screens.append(a.draw())                 # a satellite in view, not tracked
 
@@ -621,6 +771,7 @@ def main():
             ("BD", 11, None, None, 0, False)]
     c.feed(epoch_casic(cold, fix=False))
     c.wait_s = 42
+    c.page = PAGE_SKY
     check(not c.fix and len(c.sat) == 5,
           "cold start: no fix, 5 satellites heard")
     check(sum(s["el"] == EL_NONE for s in c.sat) == 2, "2 satellites without a position")
@@ -635,7 +786,7 @@ def main():
           [("BD", p, 10 + p, (p * 53) % 360, 18 + p % 27, p % 4 != 0) for p in range(1, 17)]
     many.feed(epoch_casic(big))
     check(len(many.sat) == SAT_MAX, "26 in view: the table stops at 24")
-    many.page = SYS_BDS + 1
+    many.page = PAGE_SYS + SYS_BDS
     many.sel = (SYS_BDS, 14)
     screens.append(many.draw())              # 14 BeiDou bars, the narrowest kept
 

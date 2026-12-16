@@ -61,7 +61,7 @@ Yaesu bitmap set is stored in the app assets; the editor keeps the full width.
 | 0 | Open APRS Edit. Its top-level `EXIT` saves the profile and returns directly to APRS TX; field-level `EXIT` still cancels only that field. If APRS Edit is absent, TX stays open and shows `No APRS Edit` |
 | F | Arm the next key's down direction (1, 2) or the beacon off (3), as FoxHunt's F; icon in the status bar while armed |
 | * | Scroll view / compact view (saved): compact shows the source in bold, then the path, the position `48 50.90N 002 16.25E`, the symbol and the comment in the tiny 3x5 font, 32 characters a row, without scroll |
-| EXIT | Quit (level, twist, view and beacon interval are saved). With resident `AprsBcn` enabled, the firmware continues this interval in the background; otherwise the beacon stops |
+| EXIT | Quit (level, twist, view and beacon interval are saved). With resident `AprsBn` enabled, the firmware continues this interval in the background; otherwise the beacon stops |
 
 The settings are saved within 2 s of a change. A radio switched off in APRS TX
 comes back in it at the next power-on, like any app, so a beacon interval that
@@ -81,12 +81,12 @@ twist, display view and beacon interval (5 bytes, magic `0xAA`). It migrates the
 first three from the former `0xA9` and `0xA8` layouts, with the beacon off. Beacon content belongs to the profile edited by
 APRS Edit.
 
-On firmware with the compact resident APRS service, `AprsBcn` authorises
+On firmware with the compact resident APRS service, `AprsBn` authorises
 background beacons after this app closes. The resident keeps only the interval,
 deadline and channel-access state. At a deadline it loads APRS TX 2.0 into the
 ordinary 4 KiB overlay workspace with a one-shot `BEACON` job; this app reads
 its profile/GPS, transmits with its normal modem and returns before drawing or
-turning the backlight on. `AprsAck` uses the same path with a short `ACK` job.
+turning the backlight on. `AprsAk` uses the same path with a short `ACK` job.
 This avoids a second modem and profile implementation in MCU flash. An older
 APRS TX remains usable interactively but is never entered as a silent worker.
 A beacon job waits while another overlay app owns the workspace. An ACK waits

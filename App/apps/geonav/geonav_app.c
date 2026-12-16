@@ -100,7 +100,8 @@ static bool fallback_position(int32_t *lat, int32_t *lon)
                            ((uint32_t)profile[2] << 16) |
                            ((uint32_t)profile[3] << 24);
     const uint8_t *d = profile + APRS_PROFILE_POS;
-    if (magic != APRS_PROFILE_MAGIC || profile[APRS_PROFILE_HEMI] > 3u)
+    if (magic != APRS_PROFILE_MAGIC ||
+        (profile[APRS_PROFILE_HEMI] >> APRS_OVERLAY_SHIFT) > APRS_OVERLAY_MAX)
         return false;
     for (uint8_t i = 0u; i < APRS_POS_DIGITS; i++)
         if (d[i] > 9u) return false;

@@ -65,7 +65,9 @@ static void byte(uint8_t value, bool stuff)
 bool aprs_modem_send(void)
 {
     const app_api_t *A = aprs.A;
-    if (!aprs.tx_len || aprs.tx_len > APRS_BIG_FRAME_MAX || A->tx_state())
+    /* tx.frame or digi.frame: a byte length cannot pass the union's end. */
+    const uint8_t *frame = (const uint8_t *)&aprs.w->page;
+    if (!aprs.tx_len || A->tx_state())
         return false;
 
     memset(&m, 0, sizeof m);
@@ -75,7 +77,7 @@ bool aprs_modem_send(void)
     m.space = 0u; m.ones = 0u; tone();
     m.previous = SYST_VAL; m.cycles = 0u; m.next = CYC_PER_BIT;
     for (uint8_t i = 0u; i < TXDELAY_FLAGS; i++) byte(0x7Eu, false);
-    for (uint8_t i = 0u; i < aprs.tx_len; i++) byte(aprs.w->page.tx.frame[i], true);
+    for (uint8_t i = 0u; i < aprs.tx_len; i++) byte(frame[i], true);
     for (uint8_t i = 0u; i < TAIL_FLAGS; i++) byte(0x7Eu, false);
     while ((int32_t)(clock_cycles() - m.next) < 0) {}
     A->tx_mute(true);

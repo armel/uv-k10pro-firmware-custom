@@ -77,6 +77,12 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // UV-K10 Pro GNSS settings + format marker  0x00A186 -> 0x00A18A
                                                 // UV-K10 Pro keypad mapping profile         0x00A18A -> 0x00A18B
 
+    // UV-K10 Pro resident APRS options + format marker (K10_APRS_ADDR,
+    // app/aprs.c). Mapped on its own so the BatCal record right before it
+    // (0x00A18B -> 0x00A18E) stays out of the view, while CHIRP and AirCopy
+    // carry the APRS options with the settings.
+    _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A190),
+
     // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
     // holds the stock VFOs). Keep this historical 512-byte read window for old
     // tools only. UV Studio uses the dedicated 4 KiB RFPARA protocol;
@@ -95,9 +101,6 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     //                       (K10_BATCAL_ADDR). Per radio: kept out of the
     //                       settings window so backups and AirCopy do not
     //                       carry it to another radio.
-    //
-    // 0x00A18E -> 0x00A190 (UV-K10 Pro): resident APRS option flags + marker
-    //                       (K10_APRS_ADDR, app/aprs.c).
     //
     // 0x0DE000 -> 0x0E0000 (UV-K10 Pro): APRS RX log * 8 KB / 2 sectors
     //                       (ENABLE_FEAT_F4HWN_APRS, accessed directly by
@@ -161,8 +164,21 @@ static void AddrTranslate(uint16_t EEPROM_Addr, uint16_t Size, uint32_t *PY25Q16
         }
     }
 
+    // A hole ends where the next mapping starts: clip it there, so a read or
+    // write that crosses the hole still reaches that mapping (e.g. a CHIRP
+    // block at 0x00A180 must reach the APRS record at 0x00A18E).
+    uint32_t HoleEnd = (uint32_t)EEPROM_Addr + Size;
+    for (uint32_t i = 0, N = sizeof(ADDR_MAPPINGS) / sizeof(AddrMapping_t); i < N; i++)
+    {
+        const uint32_t From = ADDR_MAPPINGS[i].EEPROM_Addr;
+        if (From > EEPROM_Addr && From < HoleEnd)
+        {
+            HoleEnd = From;
+        }
+    }
+
     *PY25Q16_Addr_out = HOLE_ADDR;
-    *Size_out = Size;
+    *Size_out = (uint16_t)(HoleEnd - EEPROM_Addr);
     return;
 
 HIT:

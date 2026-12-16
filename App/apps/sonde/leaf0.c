@@ -180,8 +180,8 @@ static uint8_t handleKey(uint8_t key)
         case APP_KEY_4: g.cfg.offSteps = 0; tune(); break;
         case APP_KEY_5: g.cfg.beep ^= 1u; break;
         case APP_KEY_0: r = modeCycle(reverse); break;
-        case APP_KEY_UP: r = modeCycle(false); break;
-        case APP_KEY_DOWN: r = modeCycle(true); break;
+        case APP_KEY_UP:
+        case APP_KEY_DOWN: r = modeCycle(g.A->nav_dir(key) < 0); break;   /* honours SetNav */
         default: return SONDE_UI_KEEP;
     }
     g.A->cfg_save(&g.cfg.magic, sizeof g.cfg);   /* each key: kept across a switch-off */

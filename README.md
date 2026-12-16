@@ -152,26 +152,29 @@ main screen instead, hold `EXIT` while switching the radio on. A newly flashed
 firmware always starts on the main screen, so that UV Studio can write its
 assets.
 
-Fusion can store up to 160 applications from the current collection of 52 in
-external Flash: 128 in 4 KiB slots and 32 in 16 KiB big slots. Each app is
-loaded into a dedicated 4 KiB RAM overlay only while it is running, while larger
-read-only assets such as text, fonts, bitmaps and lookup tables remain in
-external Flash. A paged app (Spectrum, Sonde) keeps up to 12 KiB of code in a
-big slot and loads it part by part.
+Fusion stores applications from the current collection of 52 in a 1.5 MiB pool
+of external Flash, in pages of 4 KiB: each app takes a header page (with its
+first assets) and as many pages as its code, its further assets and its record
+log need, up to 192 apps, with no fixed slot size and nothing to defragment.
+Each app is loaded into a dedicated 4 KiB RAM overlay only while it is running,
+while larger read-only assets such as text, fonts, bitmaps and lookup tables
+remain in external Flash. A paged app (Spectrum, Sonde, APRS) keeps more code
+in its pages and loads it part by part.
 
 The current app collection includes:
 
 - radio tools: Broadcast FM, Fox Hunt, Beacon, Beam, Signal Finder, Spectrum,
   Spectrum3D and ToneCall,
-- digital and signal apps: ACARS RX, AIS RX, ATIS RX, ATIS DSC RX, APRS RX,
+- digital and signal apps: ACARS RX, AIS RX, ATIS RX, DSC RX, APRS RX,
   APRS TX, APRS Edit, APRS DIGI, KISS TNC, CW Decode, CW Keyer, CW Mem,
   CW Mem Edit, CW QSO Auto, CW Trainer, CW USB, SSTV, POCSAG RX, Sonde (M10,
   M20, MRZ and RS41 in one paged app), Sonde M10, Sonde M20, Sonde MRZ,
   Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
-- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, Sky View
+- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
   (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, System Info and
   Flash Map,
-- games and demos: Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
+- games and demos: Bad Apple (the whole film, 128 x 64 at 15 fps, in one
+  paged app), Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
   Snake, Sokoban, Space Impact and Tetris.
 
 APRS RX receives AX.25 UI frames using Bell 202 AFSK at 1200 baud, displays
@@ -182,8 +185,9 @@ APRS Edit app edits the callsign, SSID, digipeater path, position, symbol and
 89-character comment.
 GeoNav reuses that APRS position as the home QTH and shows the bearing and
 distance to a position handed off by the RS41, M10 or M20 radiosonde app.
-APRS DIGI is a deliberately limited `WIDE1-1` fill-in digipeater with
-path-independent duplicate suppression and channel-busy protection.
+APRS DIGI, opened with `V/M` inside the APRS app, is a deliberately limited
+`WIDE1-1` fill-in digipeater with path-independent duplicate suppression and
+channel-busy protection.
 KISS TNC makes the radio the TNC of APRSdroid (or any KISS client) over the
 USB-C cable: the phone runs the APRS application, the radio demodulates and
 transmits.

@@ -200,14 +200,22 @@ def viewer_frame(path):
 
 
 def write_catalog(path, screens):
-    """Merge {catalog id: 1024 LCD bytes} into UV Studio's app-screens.js."""
-    old = {}
+    """Merge {catalog id: 1024 LCD bytes} into UV Studio's app-screens.js.
+
+    Only the screens table is rewritten: what the file holds around it (the
+    aliases and the hand-made screens after it, such as aprs and debug) is
+    kept as it is. A new file takes CATALOG_HEAD and CATALOG_TAIL."""
+    head, tail, old = CATALOG_HEAD, CATALOG_TAIL, {}
     if os.path.exists(path):
-        old = dict(re.findall(r"^ {4}(\w+): '([A-Za-z0-9+/=]+)'", open(path).read(), re.M))
+        text = open(path).read()
+        table = re.search(r"(?s)(.*?const screens = \{\n)(.*?)(\n  \};.*)", text)
+        if table:
+            head, tail = table.group(1), table.group(3)[1:]
+            old = dict(re.findall(r"^ {4}(\w+): '([A-Za-z0-9+/=]+)'", table.group(2), re.M))
     old.update({k: base64.b64encode(v).decode() for k, v in screens.items()})
     body = ",\n".join(f"    {k}: '{old[k]}'" for k in sorted(old))
     with open(path, "w") as f:
-        f.write(CATALOG_HEAD + body + "\n" + CATALOG_TAIL)
+        f.write(head + body + "\n" + tail)
 
 
 def write_png(path, w, h, color_type, lines):
@@ -267,7 +275,10 @@ class Emu:
                 continue                       # .fw_assets lives in external flash
             u.mem_write(addr, data)
         vma = self.fw["__mb_workspace_start"]
-        app_segs, self.app, _ = load_segments(u, elfs[0])
+        app_segs, self.app, app_secs = load_segments(u, elfs[0])
+        # A paged app: leaf_load copies .leafN into its window, as the loader.
+        self.leaves = {int(n[5:]): v for n, v in app_secs.items()
+                       if n.startswith(".leaf") and n[5:].isdigit()}
         if self.app.get("APP_VMA", vma) != vma:
             sys.exit(f"{elfs[0]}: APP_VMA {self.app['APP_VMA']:#x} != firmware overlay {vma:#x}, rebuild the app")
         u.mem_write(vma, bytes(OVERLAY_SZ))    # the loader zeroes the overlay (bss)
@@ -501,7 +512,7 @@ class Emu:
             self.tick(self.r(2) * 0.01)
             self.ret(bool(sc.get("usb_host")))
         elif name == "rec_log":
-            # The record log as in a classic slot: no flash, the app's RAM
+            # The record log without log sectors: no flash, the app's RAM
             # queue alone (app_log_queue_t).
             op, arg, rec = self.r(0), self.r(1), self.r(2)
             q = getattr(self, "log_queue", None)
@@ -550,6 +561,19 @@ class Emu:
             self.ret(875 if name == "fm_lo" else 1080)
         elif name == "fm_valid":
             self.ret(1)
+        elif name == "leaf_load":
+            leaf = self.leaves.get(self.r(0))
+            if leaf:
+                u.mem_write(leaf[0], leaf[1])
+                # Unicorn keeps the code it translated: drop the window's,
+                # else the previous leaf runs on in place of this one.
+                u.ctl_remove_cache(leaf[0], leaf[0] + max(len(d) for _, d in self.leaves.values()))
+            self.ret(1 if leaf else 0)
+        elif name == "radio_ctl" and self.r(0) == 9 and "gnss_tz" in sc:
+            # APP_RADIO_GNSS_TZ: app_gnss_tz_t {int16 zone_min, u8 dst, u8 reserved}.
+            if self.r(2):
+                u.mem_write(self.r(2), struct.pack("<hBB", sc["gnss_tz"][0], sc["gnss_tz"][1], 0))
+            self.ret(0 if self.r(2) else -1)
         elif name == "radio_ctl" and self.r(0) == 8 and "nmea" in sc:
             # APP_RADIO_GNSS_LINE: one NMEA sentence per call, a burst each second.
             out = self.r(2)
@@ -744,7 +768,7 @@ def nmea(body):
     return "$%s*%02X" % (body, sum_)
 
 
-def skyview_nmea():
+def gpsinfo_nmea():
     """One second of the ATGM336H with GSA and GSV on: GPS + BeiDou over
     France, 12 of 17 satellites in the 3D fix."""
     sky = {"GP": [(2, 55, 312, 42, 1), (5, 22, 48, 35, 1), (7, 12, 260, 28, 0),
@@ -925,11 +949,13 @@ SCENARIOS = {
                            + bytes(8),
                    handoff_from="Sonde RS41"),
     "gpsmap": dict(shots=[("main", 1500)], storage=gpsmap_storage()),
-    # The sky after one second of NMEA, G13 selected (4 x DOWN: on the K10
-    # nav_dir gives +1, the next satellite), then the GPS page (MENU).
-    "skyview": dict(shots=[("main", 2500), ("sat", 4200), ("gps", 5200)],
-                    keys=presses(3000, "DOWN", "DOWN", "DOWN", "DOWN") + presses(4600, "MENU"),
-                    nmea=skyview_nmea(), card="main"),
+    # The position after one second of NMEA (UTC+01:00), the sky (MENU),
+    # G13 selected (4 x DOWN: on the K10 nav_dir gives +1, the next
+    # satellite), then the GPS page (MENU).
+    "gpsinfo": dict(shots=[("main", 2500), ("sky", 3600), ("sat", 5200), ("gps", 6200)],
+                    keys=presses(3000, "MENU") + presses(4000, "DOWN", "DOWN", "DOWN", "DOWN")
+                         + presses(5600, "MENU"),
+                    nmea=gpsinfo_nmea(), gnss_tz=(60, 0), card="sky"),
     # The games in play (MENU leaves the title screen), with a few moves.
     "breakout": dict(shots=[("title", 1400), ("game", 12000)], keys=[(2000, KEYS["MENU"], 100)],
                      card="game"),

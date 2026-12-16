@@ -105,6 +105,64 @@ assert resolve('D', '&') == (CODES.index('\\&'), 'D')
 assert resolve('R', 'c') == (CODES.index('\\c'), 'R')
 assert resolve('/', 'c') == (None, None)
 
+# Edit reuses RX's compositor at y=17, so the small tag straddles the upper
+# left corner of the icon that begins at y=20.
+edited = unpack(CODES.index("\\&"), 4)
+tagged = badge(edited, glyph)
+for column in range(WIDTH):
+    before = sum(edited[page * WIDTH + column] << (8 * page)
+                 for page in range(3))
+    after = sum(tagged[page * WIDTH + column] << (8 * page)
+                for page in range(3))
+    if column >= 8:
+        assert after == before
+    else:
+        assert after & ~(0x3FF << 1) == before & ~(0x3FF << 1)
+
+# The profile packs the optional overlay above the two hemisphere bits. The
+# editor cycles none, 0..9, A..Z; a live GPS fix changes only N/S and E/W.
+HEMI_MASK = 0x03
+OVERLAY_SHIFT = 2
+OVERLAY_MAX = 36
+
+
+def overlay_char(value):
+    assert 1 <= value <= OVERLAY_MAX
+    return chr(ord('0') + value - 1) if value <= 10 else chr(ord('A') + value - 11)
+
+
+def beacon_pair(pair, hemi):
+    overlay = hemi >> OVERLAY_SHIFT
+    return (overlay_char(overlay) + pair[1]
+            if pair[0] == '\\' and overlay else pair)
+
+
+assert [overlay_char(value) for value in range(1, OVERLAY_MAX + 1)] == \
+       list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+cycle = 0
+seen = []
+for _ in range(OVERLAY_MAX + 1):
+    cycle = cycle + 1 if cycle < OVERLAY_MAX else 0
+    seen.append(None if not cycle else overlay_char(cycle))
+assert seen == list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") + [None]
+for hemisphere in range(4):
+    for overlay in range(OVERLAY_MAX + 1):
+        packed = hemisphere | overlay << OVERLAY_SHIFT
+        assert packed & HEMI_MASK == hemisphere
+        assert packed >> OVERLAY_SHIFT == overlay
+        gps = packed & ~HEMI_MASK | 3
+        assert gps >> OVERLAY_SHIFT == overlay
+        cycled = packed + (1 << OVERLAY_SHIFT)
+        if cycled > (OVERLAY_MAX << OVERLAY_SHIFT | HEMI_MASK):
+            cycled &= HEMI_MASK
+        assert cycled & HEMI_MASK == hemisphere
+        assert cycled >> OVERLAY_SHIFT == (overlay + 1 if overlay < OVERLAY_MAX else 0)
+assert (OVERLAY_MAX << OVERLAY_SHIFT | HEMI_MASK) >> OVERLAY_SHIFT == OVERLAY_MAX
+assert ((OVERLAY_MAX + 1) << OVERLAY_SHIFT) >> OVERLAY_SHIFT > OVERLAY_MAX
+assert beacon_pair("\\&", 0) == "\\&"
+assert beacon_pair("\\&", 14 << OVERLAY_SHIFT) == "D&"
+assert beacon_pair("/u", 14 << OVERLAY_SHIFT) == "/u"
+
 # Existing path indices keep their meaning; the two new rural presets occupy
 # 4 and 5. The codec's compact offset formula must recover each exact path.
 assert PATHS == ((), ("WIDE1-1",), ("WIDE1-1", "WIDE2-1"), ("ARISS",),

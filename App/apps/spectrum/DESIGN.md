@@ -1,7 +1,7 @@
 # Spectrum as a paged overlay app: implementation notes
 
 Port of `App/app/spectrum.c` (Fusion build: F4HWN_SPECTRUM, SCAN_RANGES,
-no BYP/RAW, K5VIEWER) to a paged app in a big slot. It requires API level 5:
+no BYP/RAW, K5VIEWER) to a paged app in the app pool. It requires API level 5:
 paging, and the radio operations, its resident RX-state and settled-RSSI ones
 included. Built and checked on the radio.
 
@@ -83,6 +83,8 @@ through bk_read/bk_write, rx_freq (the loader pins RX to the TX VFO), ticks_ms.
 - backlight_update consumes the 500 ms timeslice: the >128-step refresh uses
   ticks_ms instead. BLTime now applies inside the spectrum (it did not before).
 - Resume after power-off is the overlay journal's, not CURRENT_STATE 4/5.
+- UP/DOWN go through `nav_dir`: on the UV-K1 they follow the SetNav setting,
+  as the resident `GetDirection()` did; the K10 loader keeps them fixed.
 - No `--screensaver`: the resident analyser has none, and the saver would draw
   over the page the root blits every tick.
 - REG_43 while scanning gets the low byte of `scanStepBWRegValues`, as the

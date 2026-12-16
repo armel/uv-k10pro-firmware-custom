@@ -142,7 +142,7 @@ void sp_key_handle(spectrum_state_t *s, uint8_t key, bool held)
         persistent(s); return;
     }
     if (key == APP_KEY_UP || key == APP_KEY_DOWN) {
-        const int8_t dir = key == APP_KEY_DOWN ? 1 : -1;
+        const int8_t dir = s->A->nav_dir(key);   /* honours the SetNav setting */
         if (s->listening) { s->resume_dir = dir; return; }
         if (s->radio.scan_start) return;
         const uint32_t f = s->current_f;

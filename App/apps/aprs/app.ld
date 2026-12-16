@@ -1,6 +1,6 @@
 APP_VMA       = DEFINED(APP_VMA) ? APP_VMA : 0x20000280;
 APP_LENGTH    = 0x1000;
-LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0xBC0;
+LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0xB04;
 LEAF_WIN_VMA  = APP_VMA + APP_LENGTH - LEAF_WIN_SIZE;
 
 ENTRY(app_main)
@@ -15,8 +15,6 @@ SECTIONS {
         . = ALIGN(4);
         EXCLUDE_FILE(*leaf*.o) *(.data .data.*)
         . = ALIGN(4);
-        EXCLUDE_FILE(*leaf*.o) *(.bss .bss.* COMMON)
-        . = ALIGN(4);
     } > APP
 
     /* Keep GNU ld's synthetic, normally empty sections out of the middle of
@@ -29,6 +27,14 @@ SECTIONS {
     .iplt          : { *(.iplt) } > APP
     .igot.plt      : { *(.igot.plt) } > APP
     .rel.dyn       : { *(.rel.dyn) *(.rel.iplt) } > APP
+
+    /* The loader zeroes the whole overlay before it copies the root in, so the
+     * root's .bss takes no bytes of the image (objcopy -j .app), only its room
+     * before the leaf window: the ASSERT below checks that room. */
+    .app_bss (NOLOAD) : {
+        EXCLUDE_FILE(*leaf*.o) *(.bss .bss.* COMMON)
+        . = ALIGN(4);
+    } > APP
 
     __app_end = .;
     ASSERT(__app_end <= LEAF_WIN_VMA, "APRS root/state overlaps the leaf window")
@@ -47,12 +53,15 @@ SECTIONS {
             *leaf_modem.o(.text .text.* .rodata .rodata.* .data .data.* .bss .bss.* COMMON)
         }
         .leaf4 { KEEP(*leaf_edit.o(.aprs_ops)) *leaf_edit.o(.text .text.* .rodata .rodata.* .data .data.* .bss .bss.* COMMON) }
+        .leaf5 { KEEP(*leaf_edit_render.o(.aprs_ops)) *leaf_edit_render.o(.text .text.* .rodata .rodata.* .data .data.* .bss .bss.* COMMON) }
+        .leaf6 { KEEP(*leaf_digi.o(.aprs_ops)) *leaf_digi.o(.text .text.* .rodata .rodata.* .data .data.* .bss .bss.* COMMON) }
     } > APP
 
     aprs_ops = LEAF_WIN_VMA;
     ASSERT(aprs_rx_ops == LEAF_WIN_VMA && aprs_msg_ops == LEAF_WIN_VMA &&
            aprs_tx_ops == LEAF_WIN_VMA && aprs_transport_ops == LEAF_WIN_VMA &&
-           aprs_edit_ops == LEAF_WIN_VMA,
+           aprs_edit_ops == LEAF_WIN_VMA && aprs_edit_render_ops == LEAF_WIN_VMA &&
+           aprs_digi_ops == LEAF_WIN_VMA,
            "every APRS leaf must open with aprs_leaf_ops_t")
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }

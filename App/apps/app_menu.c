@@ -156,31 +156,28 @@ static void app_copy(char *dst, uint8_t cap, const char *src, uint8_t src_cap)
     dst[n] = '\0';
 }
 
-/* Display the code payload rounded up to 0.1 KiB, so the compact value never
- * understates the space occupied by the app.  The tiny secondary value uses
- * only "K"; a paged app reaches 12 KiB, shown as whole KiB ("12K"). */
+/* Display the code payload rounded up, so the compact value never understates
+ * the space occupied by the app: to 0.1 KiB below 10 KiB ("4.0K"), to whole
+ * KiB from there ("12K", "116K" for Bad Apple). The tiny secondary value uses
+ * only "K". The digits come from the resident formatter (APP_AppendU32); a
+ * raw header's size is capped below 1 MiB, so out never takes more than
+ * "1024K". */
 static void app_format_size(char out[6], uint32_t bytes)
 {
-    if (bytes > APP_BIG_CODE_MAX)
-    {
-        memcpy(out, "--K", 4u);
-        return;
-    }
-
-    const uint16_t tenths = (uint16_t)((bytes * 10u + 1023u) / 1024u);
+    if (bytes >> 20)
+        bytes = 0xFFFFFu;
+    const uint32_t tenths = (bytes * 10u + 1023u) >> 10;
+    char *p;
     if (tenths >= 100u)
-    {
-        const uint8_t kib = (uint8_t)((tenths + 9u) / 10u);
-        out[0] = (char)('0' + kib / 10u);
-        out[1] = (char)('0' + kib % 10u);
-        memcpy(out + 2, "K", 2u);
-        return;
+        p = APP_AppendU32(out, (bytes + 1023u) >> 10);
+    else
+    {   /* tenths + 100 = "1xy", shown "x.y" */
+        p = APP_AppendU32(out, tenths + 100u);
+        out[0] = out[1];
+        out[1] = '.';
     }
-    out[0] = (char)('0' + tenths / 10u);
-    out[1] = '.';
-    out[2] = (char)('0' + tenths % 10u);
-    out[3] = 'K';
-    out[4] = '\0';
+    p[0] = 'K';
+    p[1] = '\0';
 }
 
 /* Human-readable action for an APP_LaunchOverlay / APP_ValidateSlot failure. */
@@ -306,8 +303,8 @@ void APP_MenuOpen(uint8_t run_slot)
     gKeyReading1 = KEY_INVALID;
 #endif
 
-    /* Physical slots encode storage geometry; the launcher exposes only the
-     * persistent logical order, so classic and big apps form one list. */
+    /* Slots are header pages of the app pool; the launcher exposes only the
+     * persistent logical order, whatever pages each app takes. */
     uint8_t installed_slots[APP_MENU_SLOT_COUNT];
     uint8_t slot_revision = APP_SlotRevision();
     uint8_t installed_count = app_scan_slots(installed_slots);

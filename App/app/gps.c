@@ -23,13 +23,9 @@
 #include "py32f071_ll_rcc.h"
 #include "py32f071_ll_usart.h"
 
-#include "app/generic.h"
 #include "app/gps.h"
 #include "driver/bk4819.h"
 #include "driver/keyboard.h"
-#include "driver/st7565.h"
-#include "ui/helper.h"
-#include "ui/ui.h"
 #include "misc.h"
 #include "scheduler.h"
 #include "driver/py25q16.h"
@@ -57,13 +53,13 @@ static uint32_t gpsRmcSequence;               // every checksum-valid RMC, fix o
 enum { GPS_PRESENCE_UNKNOWN = 0, GPS_PRESENCE_PRESENT, GPS_PRESENCE_ABSENT };
 static uint8_t gpsPresence;
 static bool    gpsProbeOnly;                 // detection while the saved setting is OFF
-static bool    gpsSky;                       // an overlay wants GSA + GSV too (Sky View)
+static bool    gpsSky;                       // an overlay wants GSA + GSV too (GPS Info)
 static char   *gpsSink;                      // GPS_ReadLine: where the next sentence goes
 static uint8_t gpsSinkLen;
 
 /* Sentence filters ($PCAS03: GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ANT). The
  * stock only turns GSV off ($PCAS03,1,1,1,0,1,1,1,1*03). Keep just GGA and
- * RMC: less traffic at 115200, fewer lost sentences. Sky View adds GSA (the
+ * RMC: less traffic at 115200, fewer lost sentences. GPS Info adds GSA (the
  * satellites of the fix) and GSV (every satellite in view), about 650 B/s
  * with GPS + BeiDou, within the 960 B/s of 9600 baud. */
 static const char gpsFilter[]    = "$PCAS03,1,0,0,0,1,0,0,0*02\r\n";
@@ -77,26 +73,6 @@ static char     gpsLine[GPS_LINE_MAX];      // NMEA max 82 chars + margin
 static uint8_t  gpsLineLen;
 static uint8_t  gpsSilence500ms;
 
-// Debug view: the raw byte stream and counters.
-#define GPS_RAW_COLS  32                    // tiny font: ~4 px per char
-#ifdef ENABLE_FEAT_K10_GPS_DEBUG
-static uint16_t gpsRxOk, gpsRxBad;
-static uint32_t gpsRxBytes;                 // every byte the DMA brought in
-static uint16_t gpsTicks;                   // 500 ms ticks, proves the tick runs
-static uint8_t  gpsLastBytes[6];            // last bytes, shown in hex
-static uint32_t gpsRxMark;                  // gpsRxBytes one second ago
-static uint16_t gpsRxRate;                  // bytes per second
-#define GPS_STREAM_ROWS 5
-#define GPS_STREAM_LEN (GPS_RAW_COLS * GPS_STREAM_ROWS)
-static char     gpsStream[GPS_STREAM_LEN];  // last raw bytes as text, line endings or not
-static char     gpsShown[GPS_STREAM_LEN];   // what the screen shows (frozen copy with '*')
-static uint8_t  gpsShownHex[6];
-static bool     gpsFrozen;
-static bool     gpsRawView;
-#define GPS_DBG(x) x
-#else
-#define GPS_DBG(x)
-#endif
 
 /* Every UTC offset in use, in quarter hours (Nepal +5:45, Chatham +12:45,
  * Eucla +8:45, Marquesas -9:30, Newfoundland -3:30...). */
@@ -307,7 +283,6 @@ static void GPS_ParseLine(void)
     // Checksum: XOR of everything between '$' and '*'.
     char *star = strchr(gpsLine, '*');
     if (star == NULL || star[1] == '\0' || star[2] == '\0') {
-        GPS_DBG(gpsRxBad++);
         return;
     }
     uint8_t sum = 0;
@@ -318,11 +293,8 @@ static void GPS_ParseLine(void)
         const char c = star[i];
         rx = (uint8_t)(rx << 4) | (uint8_t)(c <= '9' ? c - '0' : (c & 0xDF) - 'A' + 10);
     }
-    if (rx != sum || strlen(gpsLine) < 6) {
-        GPS_DBG(gpsRxBad++);
+    if (rx != sum || strlen(gpsLine) < 6)
         return;
-    }
-    GPS_DBG(gpsRxOk++);
     if (gpsSink) {
         // GPS_ReadLine: hand this checked sentence over; GPS_Poll stops after it.
         gpsSinkLen = (uint8_t)strlen(gpsLine);
@@ -409,12 +381,6 @@ void GPS_Poll(void)
     const uint16_t writePos = GPS_DmaWritePos();
     while (gpsReadPos != writePos) {
         const char c = (char)gpsDma[gpsReadPos];
-#ifdef ENABLE_FEAT_K10_GPS_DEBUG
-        gpsLastBytes[gpsRxBytes % sizeof(gpsLastBytes)] = (uint8_t)c;
-        gpsStream[gpsRxBytes % GPS_STREAM_LEN] =
-            (c == '\r' || c == '\n') ? '|' : (c >= ' ' && c <= '~') ? c : '.';
-        gpsRxBytes++;
-#endif
         gpsReadPos = (uint16_t)((gpsReadPos + 1) % sizeof(gpsDma));
 
         if (c == '$') {
@@ -555,16 +521,6 @@ void GPS_Tick500ms(void)
         shownIcon = icon;
         gUpdateStatus = true;
     }
-
-#ifdef ENABLE_FEAT_K10_GPS_DEBUG
-    gpsTicks++;
-    if ((gpsTicks & 1) == 0) {
-        gpsRxRate = (uint16_t)(gpsRxBytes - gpsRxMark);
-        gpsRxMark = gpsRxBytes;
-    }
-#endif
-    if (gScreenToDisplay == DISPLAY_GPS)
-        gUpdateDisplay = true;               // refresh even when the GPS is off
     if (!gGps.enabled && !gpsProbeOnly)
         return;
     if (gpsSilence500ms < 255)
@@ -598,7 +554,7 @@ void GPS_Tick500ms(void)
 }
 
 // ---------------------------------------------------------------------------
-// Display helpers
+// Local time settings (the GpsTZ and GpsDST menus)
 
 void GPS_FormatTz(char *s, uint8_t index)
 {
@@ -607,222 +563,7 @@ void GPS_FormatTz(char *s, uint8_t index)
     sprintf(s, "UTC%c%02u:%02u", q < 0 ? '-' : '+', a / 4, (a % 4) * 15);
 }
 
-static uint8_t GPS_MonthDays(uint8_t m, uint16_t y)
+int16_t GPS_TzMinutes(void)
 {
-    if (m == 2)
-        return (uint8_t)(28 + (((y % 4) == 0 && (y % 100) != 0) || (y % 400) == 0));
-    return (uint8_t)(30 + ((m + (m > 7)) & 1));
-}
-
-// Local date and time: UTC + offset (+1 h with manual summer time). The offset
-// stays within -12 h .. +15 h, so the date moves by one day at most.
-static void GPS_LocalTime(uint8_t *hh, uint8_t *mm, uint8_t *dd, uint8_t *mo, uint16_t *yy)
-{
-    int16_t  minutes = (int16_t)(gGps.hour * 60 + gGps.min
-                     + gpsTzQuarters[gGps.tz] * 15 + (gGps.dst ? 60 : 0));
-    uint8_t  d = gGps.day, m = gGps.month;
-    uint16_t y = gGps.year;
-    if (minutes < 0) {
-        minutes += 1440;
-        if (--d == 0) {
-            if (--m == 0) { m = 12; y--; }
-            d = GPS_MonthDays(m, y);
-        }
-    } else if (minutes >= 1440) {
-        minutes -= 1440;
-        if (++d > GPS_MonthDays(m, y)) {
-            d = 1;
-            if (++m > 12) { m = 1; y++; }
-        }
-    }
-    *hh = (uint8_t)(minutes / 60);
-    *mm = (uint8_t)(minutes % 60);
-    *dd = d;
-    *mo = m;
-    *yy = y;
-}
-
-static const char *const gpsStateName[] = { "OFF", "WAIT", "SEARCH", "FIX", "NO GPS" };
-
-static void GPS_FormatCoord(char *s, int32_t v, uint8_t degDigits, char pos, char neg)
-{
-    const uint32_t a = (uint32_t)(v < 0 ? -v : v);
-    sprintf(s, degDigits == 2 ? "%02u.%05u%c" : "%03u.%05u%c",
-            (unsigned)(a / 1000000), (unsigned)((a % 1000000) / 10), v < 0 ? neg : pos);
-}
-
-// ---------------------------------------------------------------------------
-// GPS screen (side-key action "GPS INFO"): no timeout, EXIT to leave.
-
-void GPS_OpenScreen(void)
-{
-    gUpdateStatus = true;
-    GUI_SelectNextDisplay(DISPLAY_GPS);
-}
-
-void GPS_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
-{
-    if (Key == KEY_PTT) {
-        GENERIC_Key_PTT(bKeyPressed);
-        return;
-    }
-    if (!bKeyPressed || bKeyHeld)
-        return;
-#ifdef ENABLE_FEAT_K10_GPS_DEBUG
-    if (Key == KEY_MENU) {
-        gpsRawView = !gpsRawView;   // summary <-> raw NMEA stream
-        gUpdateDisplay = true;
-        return;
-    }
-    if (gpsRawView && Key == KEY_STAR) {
-        gpsFrozen = !gpsFrozen;     // freeze the screen to read it
-        gUpdateDisplay = true;
-        return;
-    }
-#endif
-    if (Key == KEY_EXIT) {
-        gRequestDisplayScreen = DISPLAY_MAIN;
-        gUpdateStatus = true;
-    }
-}
-
-#ifdef ENABLE_FEAT_K10_GPS_DEBUG
-// Hex digits (the firmware printf has no %X).
-static char *GPS_Hex(char *p, uint16_t v, uint8_t digits)
-{
-    static const char hex[] = "0123456789ABCDEF";
-    while (digits--)
-        *p++ = hex[(v >> (digits * 4)) & 0xF];
-    *p = '\0';
-    return p;
-}
-
-// Raw NMEA stream view (MENU on the GPS screen, debug builds only).
-static void GPS_DisplayDebug(void)
-{
-    char s[48];
-    // Debug view. gFrameBuffer is FRAME_LINES (7) pages = 56 pixel rows
-    // and UI_DrawPixelBuffer does not clip, so every 6-row text line must
-    // start at y <= 50 and stay within 32 chars (128 px): the first build
-    // drew down to y 62 and wrote past the frame buffer, crashing the radio.
-    sprintf(s, "%u %uB/S OK%u BAD%u", (unsigned)gpsBauds[gpsBaudIdx], gpsRxRate, gpsRxOk, gpsRxBad);
-    s[GPS_RAW_COLS] = '\0';
-    GUI_DisplaySmallest(s, 0, 0, false, true);
-    // Then: ticks, bytes received, PCLK as LL sees it and the BRR divider,
-    // the last bytes in hex, and the raw stream ('*' freezes it).
-    if (!gpsFrozen) {
-        // Oldest to newest, so the text reads left to right, top to bottom.
-        for (uint16_t i = 0; i < GPS_STREAM_LEN; i++) {
-            const char c = gpsStream[(gpsRxBytes + i) % GPS_STREAM_LEN];
-            gpsShown[i] = c ? c : ' ';
-        }
-        for (uint8_t i = 0; i < sizeof(gpsShownHex); i++)
-            gpsShownHex[i] = gpsLastBytes[(gpsRxBytes + i) % sizeof(gpsLastBytes)];
-    }
-    // Clock check: PCLK as the LL driver computes it (kHz) and the BRR
-    // divider actually programmed; real rate = real PCLK / BRR.
-    LL_RCC_ClocksTypeDef clk;
-    LL_RCC_GetSystemClocksFreq(&clk);
-    char *h;
-    sprintf(s, "T%u RX%u P%u BRR%u", gpsTicks, (unsigned)gpsRxBytes,
-            (unsigned)(clk.PCLK1_Frequency / 1000u), (unsigned)LL_USART_ReadReg(GPS_USART, BRR));
-    s[GPS_RAW_COLS] = '\0';
-    GUI_DisplaySmallest(s, 0, 7, false, true);
-    h = s;
-    for (uint8_t i = 0; i < sizeof(gpsShownHex); i++) {
-        h = GPS_Hex(h, gpsShownHex[i], 2);
-        *h++ = ' ';
-    }
-    strcpy(h, gpsFrozen ? "FROZEN" : "");
-    GUI_DisplaySmallest(s, 0, 14, false, true);
-    // Raw stream as text: '|' = CR/LF, '.' = not printable. Rows 21..54.
-    for (uint8_t l = 0; l < GPS_STREAM_ROWS; l++) {
-        memcpy(s, gpsShown + l * GPS_RAW_COLS, GPS_RAW_COLS);
-        s[GPS_RAW_COLS] = '\0';
-        GUI_DisplaySmallest(s, 0, (uint8_t)(21 + l * 7), false, true);
-    }
-    ST7565_BlitFullScreen();
-}
-#endif
-
-/* GPS screen. Small font = 7 px per character: keep every line at 18
- * characters or fewer (centring underflows beyond that) and on lines 0..6
- * (gFrameBuffer has 7 pages; the print helpers do not clip). */
-static void GPS_PrintRight(const char *s, uint8_t line)
-{
-    UI_PrintStringSmallNormal(s, (uint8_t)(LCD_WIDTH - strlen(s) * 7u), 0, line);
-}
-
-// Small inverse label, matching the tags used throughout the firmware UI.
-static void GPS_Tag(const char *s, uint8_t x, uint8_t line)
-{
-    GUI_DisplaySmallestInverse(s, x, line, false, true,
-                               (uint8_t)(x + strlen(s) * 4u));
-}
-
-void GPS_Display(void)
-{
-    char s[20];
-
-    UI_DisplayClear();
-#ifdef ENABLE_FEAT_K10_GPS_DEBUG
-    if (gpsRawView) {
-        GPS_DisplayDebug();
-        return;
-    }
-#endif
-
-    // GPS INFO has no OFF or missing-module screen. The action normally
-    // rejects both cases; this also closes the view if the state changes while
-    // it is already open.
-    if (!gGps.enabled || !GPS_IsPresent() || gGps.state == GPS_STATE_ABSENT) {
-        gRequestDisplayScreen = DISPLAY_MAIN;
-        gUpdateStatus = true;
-        return;
-    }
-
-    // Local date and time.
-    if (gGps.timeValid) {
-        uint8_t hh, mm, dd, mo;
-        uint16_t yy;
-        GPS_LocalTime(&hh, &mm, &dd, &mo, &yy);
-        // One line, 17 characters (limit 18): "03/12/26 14:32:05".
-        sprintf(s, "%02u/%02u/%02u %02u:%02u:%02u", dd, mo, yy % 100u, hh, mm, gGps.sec);
-        UI_PrintStringSmallNormal(s, 0, 127, 0);
-    } else {
-        UI_PrintStringSmallNormal("--/--/-- --:--:--", 0, 127, 0);
-    }
-
-    // State, local time zone and satellites form a compact bottom strip.
-    // Dynamic offsets keep every UTC quarter-hour and optional DST suffix
-    // fitting on the same line without changing the status bar above.
-    const char *state = gpsStateName[gGps.state];
-    GPS_Tag(state, 2, 6);
-    GPS_FormatTz(s, gGps.tz);
-    if (gGps.dst)
-        strcat(s, " DST");
-    GPS_Tag(s, (uint8_t)(8u + strlen(state) * 4u), 6);
-    if (gGps.state == GPS_STATE_FIX || gGps.state == GPS_STATE_SEARCH) {
-        sprintf(s, "%02u SAT", gGps.sats);
-        GPS_Tag(s, (uint8_t)(126u - strlen(s) * 4u), 6);
-    }
-
-    // Position.
-    if (gGps.state == GPS_STATE_FIX) {
-        GPS_Tag("LAT", 2, 2);
-        GPS_FormatCoord(s, gGps.lat, 2, 'N', 'S');
-        GPS_PrintRight(s, 2);
-
-        GPS_Tag("LON", 2, 3);
-        GPS_FormatCoord(s, gGps.lon, 3, 'E', 'W');
-        GPS_PrintRight(s, 3);
-
-        GPS_Tag("ALT", 2, 4);
-        sprintf(s, "%d M", gGps.alt);
-        GPS_PrintRight(s, 4);
-    } else {
-        UI_PrintStringSmallNormal(gGps.state == GPS_STATE_WAIT ? "WAITING DATA" : "SEARCHING...", 0, 127, 2);
-    }
-
-    ST7565_BlitFullScreen();
+    return (int16_t)(gpsTzQuarters[gGps.tz < GPS_TZ_COUNT ? gGps.tz : GPS_TZ_UTC] * 15);
 }

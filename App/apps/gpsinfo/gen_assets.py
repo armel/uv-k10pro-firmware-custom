@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sky View UI texts, the sky dial bitmap, the trigonometry and elevation
+"""GPS Info UI texts, the sky dial bitmap, the trigonometry and elevation
 tables and the satellite marker shapes."""
 import math
 import os
@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from app_assets import Assets
 from af_lcd import TINY
 
-TITLE = "SKY VIEW"
+TITLE = "GPS INFO"
 UI = [
     ("T_TITLE", TITLE),
     ("T_NO_GNSS", "NO GNSS"),
@@ -28,6 +28,14 @@ UI = [
     ("T_NO", "NO"),
     ("T_DASH", "--"),
     ("T_DB", " dB"),
+    ("T_LAT", "LAT"),                          # position page (leaf2)
+    ("T_LON", "LON"),
+    ("T_ALT", "ALT"),
+    ("T_M", " M"),
+    ("T_SAT", " SAT"),
+    ("T_DST", " DST"),
+    ("T_NO_TIME", "--/--/-- --:--:--"),        # 17 normal-font chars
+    ("T_NO_DATE", "--/--/--"),
 ]
 # NMEA 4.1 system-ID slots. GLO/GAL stay as unreachable placeholders so BDS
 # and QZSS retain their protocol IDs; the 5N31 parser accepts GPS/BDS/QZSS.
@@ -168,7 +176,7 @@ EL_RX = [round(el_radius(el)) for el in range(91)]
 EL_RY = [round(el_radius(el) * Y_NUM / Y_DEN) for el in range(91)]
 TAB = SIN_Q127 + EL_RX + EL_RY + shapes()
 
-a = Assets("SKYVIEW")
+a = Assets("GPSINFO")
 ui_size = 0
 for name, value in UI:
     a.text(name, value)

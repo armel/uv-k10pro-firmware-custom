@@ -616,8 +616,12 @@ static bool render_map(void)
     A->fb[3][64] |= 0x0fu;
     /* print_inverse() XORs its capsule into the existing pixels. Clear only
      * the two capsule footprints first so the map cannot show through them. */
-    for (uint8_t x = 0u; x <= 26u; x++) A->status_line[x] = 0u;
+    /* "GPS MAP" (7 tiny characters) ends at x = 30; the zoom capsule after a
+     * 3-pixel gap, 1000 m/px as 1km (as leaf0's status pass). */
+    for (uint8_t x = 0u; x <= 30u; x++) A->status_line[x] = 0u;
     uint16_t zoom = levels[level].meters_per_pixel;
+    const bool km = zoom >= 1000u;
+    if (km) zoom = (uint16_t)(uint32_t)A->uidivmod(zoom, 1000u);
     char digits[5];
     uint8_t digit_count = 0u;
     do {
@@ -627,13 +631,15 @@ static bool render_map(void)
     } while (zoom);
     for (uint8_t i = 0u; i < digit_count; i++)
         zoom_text[i] = digits[digit_count - 1u - i];
-    zoom_text[digit_count] = 'm';
-    zoom_text[digit_count + 1u] = 0;
-    const uint8_t zoom_end = (uint8_t)(34u + (digit_count + 1u) * 4u);
-    for (uint8_t x = 32u; x <= zoom_end; x++) A->status_line[x] = 0u;
+    uint8_t zoom_len = digit_count;
+    if (km) zoom_text[zoom_len++] = 'k';
+    zoom_text[zoom_len++] = 'm';
+    zoom_text[zoom_len] = 0;
+    const uint8_t zoom_end = (uint8_t)(36u + zoom_len * 4u);
+    for (uint8_t x = 34u; x <= zoom_end; x++) A->status_line[x] = 0u;
     asset(T_TITLE, text, T_TITLE_LEN);
-    A->print_inverse(text, 2u, 0u, true, true, 26u);
-    A->print_inverse(zoom_text, 34u, 0u, true, true, zoom_end);
+    A->print_inverse(text, 2u, 0u, true, true, 30u);
+    A->print_inverse(zoom_text, 36u, 0u, true, true, zoom_end);
     /* The resident may add a four-character voltage/percentage before the
      * 17-pixel icon. Clear its maximum footprint so neither can mix with map. */
     for (uint8_t x = 83u; x < 128u; x++) A->status_line[x] = 0u;
@@ -715,7 +721,7 @@ static void show_error(void)
     A->display_clear();
     A->status_clear();
     asset(T_TITLE, text, T_TITLE_LEN);
-    A->print_inverse(text, 2u, 0u, true, true, 26u);
+    A->print_inverse(text, 2u, 0u, true, true, 30u);
     asset(T_NO_MAP, text, T_NO_MAP_LEN);
     A->print_bold(text, 0u, 127u, 2u);
     A->draw_battery();

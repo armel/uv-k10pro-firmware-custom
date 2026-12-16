@@ -73,7 +73,7 @@ bool GPS_IsAbsent(void);          // probe completed without valid NMEA
  * be recognised by an overlay that asks rarely. */
 bool GPS_GetPosition(int32_t *lat, int32_t *lon);
 
-/* Raw NMEA for an overlay (radio_ctl APP_RADIO_GNSS_LINE, Sky View).
+/* Raw NMEA for an overlay (radio_ctl APP_RADIO_GNSS_LINE, GPS Info).
  * GPS_ReadLine drains the receiver like GPS_Poll but stops after the next
  * sentence with a valid checksum, copied without its '$' into line
  * (GPS_LINE_MAX bytes): it returns the sentence length, 0 when none is
@@ -90,9 +90,9 @@ uint8_t GPS_StatusIcon(void);
 
 void GPS_FormatTz(char *s, uint8_t index);  // "UTC+05:45"
 
-// Full-screen GPS view, opened by the "GPS INFO" side-key action, no timeout.
-void GPS_OpenScreen(void);
-void GPS_Display(void);
-void GPS_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld);
+/* UTC offset of the GpsTZ menu in minutes, without the GpsDST hour; the
+ * GPS INFO action opens the GPS Info app, which reads it through radio_ctl
+ * (APP_RADIO_GNSS_TZ). */
+int16_t GPS_TzMinutes(void);
 
 #endif

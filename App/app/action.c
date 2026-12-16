@@ -72,6 +72,9 @@ static void ACTION_Beam(void);
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 static void ACTION_ToneCall(void);
+#ifdef ENABLE_FEAT_K10_GPS
+static void ACTION_GpsInfo(void);
+#endif
 #endif
 
 #if defined(ENABLE_FMRADIO_EMBEDDED)
@@ -106,7 +109,9 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 
 #ifdef ENABLE_FEAT_K10_GPS
     [ACTION_OPT_GPS] = &ACTION_Gps,
-    [ACTION_OPT_GPS_INFO] = &GPS_OpenScreen,
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    [ACTION_OPT_GPS_INFO] = &ACTION_GpsInfo,   /* the GPS Info app */
+#endif
 #endif
 
 #ifdef ENABLE_VOX
@@ -208,6 +213,9 @@ bool ACTION_IsAvailable(uint8_t action)
         case ACTION_OPT_TONECALL: shortcut = APP_SHORTCUT_TONECALL; break;
 #ifdef ENABLE_FEAT_F4HWN_APRS
         case ACTION_OPT_APRS:     shortcut = APP_SHORTCUT_APRS;     break;
+#endif
+#ifdef ENABLE_FEAT_K10_GPS
+        case ACTION_OPT_GPS_INFO: shortcut = APP_SHORTCUT_GPSINFO;  break;
 #endif
         default:                  return true;
     }
@@ -592,6 +600,14 @@ static void ACTION_ToneCall(void)
 {
     ACTION_LaunchApp(APP_SHORTCUT_TONECALL);
 }
+
+#ifdef ENABLE_FEAT_K10_GPS
+/* GPS INFO: the GPS Info app (satellites, position, local time). */
+static void ACTION_GpsInfo(void)
+{
+    ACTION_LaunchApp(APP_SHORTCUT_GPSINFO);
+}
+#endif
 #endif
 
 #if defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)

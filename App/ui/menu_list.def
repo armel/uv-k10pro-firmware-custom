@@ -160,8 +160,8 @@
 #ifdef ENABLE_FEAT_F4HWN_APRS
     MENU_ITEM("AprsRx",      MENU_APRS          ) // background APRS RX at power-on
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-    MENU_ITEM("AprsAck",     MENU_APRS_ACK      ) // auto-ACK numbered direct messages
-    MENU_ITEM("AprsBcn",     MENU_APRS_BCN      ) // beacon with APRS's saved interval
+    MENU_ITEM("AprsAk",      MENU_APRS_ACK      ) // auto-ACK numbered direct messages
+    MENU_ITEM("AprsBn",      MENU_APRS_BCN      ) // beacon with APRS's saved interval
 #endif
 #endif
     MENU_ITEM("KeyMap",      MENU_KEYMAP        )

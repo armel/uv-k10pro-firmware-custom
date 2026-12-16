@@ -131,10 +131,7 @@ static void draw(void)
     char ui[MSG_UI_LEN] __attribute__((aligned(4)));
     char row[ROW_CHARS + 1u];
     A->battery_sample();
-    A->asset_read(MSG_UI, ui, sizeof ui);
-    A->display_clear(); A->status_clear();
-    A->print_inverse(ui + MSG_T_TITLE, 2u, 0u, true, true, 34u);
-    A->draw_battery();
+    aprs_page_begin(ui, MSG_UI, sizeof ui, 34u);
 
     row[0] = 'T'; row[1] = 'O'; row[2] = ':';
     uint8_t n = aprs.w->message.destination_len;
@@ -187,9 +184,7 @@ static void press(uint8_t key)
     if (m.status == MSG_SENT) finish_pending();
     m.status = MSG_IDLE;
     if (key == APP_KEY_EXIT) m.running = false;
-    else if (key == APP_KEY_K10_VM) {
-        settle(); m.field ^= 1u; m.mode = 0u;
-    } else if (key == APP_KEY_UP) {
+    else if (key == APP_KEY_UP) {     /* V/M is the root's: the digipeater */
         settle(); m.field = FIELD_DEST; m.mode = 0u;
     } else if (key == APP_KEY_DOWN) {
         settle(); m.field = FIELD_TEXT; m.mode = 0u;
@@ -235,8 +230,7 @@ static void msg_enter(uint8_t held_key, bool resume)
     /* The first poll starts RX clean, after both the target leaf and the AF path
      * are live: the previous screen stopped it when it left. */
     m.rx = m.A->aprs_ctl(APP_APRS_POLL, 0u, NULL);
-    m.A->backlight_on();
-    aprs.nav_locked = false;
+    m.A->backlight_on();   /* open_screen() unlocked the navigation */
 }
 
 static uint8_t msg_step(uint8_t key)
@@ -272,15 +266,6 @@ static uint8_t msg_step(uint8_t key)
     return APRS_ACT_NONE;
 }
 
-static void msg_leave(void)
-{
-    settle();
-    /* Nothing polls on TX and Edit, nor during a transmission: no sampling. */
-    m.A->aprs_ctl(APP_APRS_RX_STOP, 0u, NULL);
-    m.A->set_af(APP_AF_MUTE);
-    m.A->audio_path(false);
-}
-
 const aprs_leaf_ops_t aprs_msg_ops APRS_LEAF_OPS = {
-    .enter = msg_enter, .step = msg_step, .leave = msg_leave, .service = NULL
+    .enter = msg_enter, .step = msg_step, .leave = aprs_rx_leave, .service = NULL
 };

@@ -13,7 +13,7 @@ firmware's status bar counts the frames received since it was last open and
 still in the log (up to 99, in the key-lock / F / mute / light slot when that
 slot is free). A direct message addressed to the APRS TX profile callsign wakes
 the backlight and replaces that count with `M`; opening the app clears both.
-The optional resident `AprsAck` setting acknowledges numbered direct messages
+The optional resident `AprsAk` setting acknowledges numbered direct messages
 after the channel is clear, without retaining their text in RAM. APRS TX 2.0
 performs the one-shot frame construction and keying invisibly in the shared
 4 KiB overlay workspace. An ACK waits for that workspace for up to 30 s; if

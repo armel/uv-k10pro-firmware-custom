@@ -47,7 +47,7 @@ on its map.
 
 Build `GPSMap.app` and install it from UVStudio's Apps panel. It requires the
 API level 5 paged-app loader and is explicitly packaged for a Big App slot.
-Press `F` then `7` to open the App Index, then select GPS Map. `EXIT` closes
+Press `F` then `7` to open the App Index, then select GPSMap. `EXIT` closes
 GPS Map and returns to the App Index.
 
 GPS Map opens on the package centre. `*` cycles forwards through the levels

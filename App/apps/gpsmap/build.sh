@@ -3,7 +3,7 @@
 set -euo pipefail
 
 APP="$(basename "$PWD")"
-APP_NAME="GPS Map"
+APP_NAME="GPSMap"
 APP_VER="1.0"
 APP_API_MIN=5
 APP_VMA=${APP_VMA:-0x20000280}
@@ -62,24 +62,9 @@ python3 ../pack_app.py "${APP}.bin" "${OUT}.app" \
     --name "$APP_NAME" --ver "$APP_VER" --api-min "$APP_API_MIN" \
     --vma "${APP_VMA}" --win-size "$LEAF_WIN_SIZE" \
     --leaf leaf0.bin --leaf leaf1.bin --leaf leaf2.bin --leaf leaf3.bin --leaf leaf4.bin --leaf leaf5.bin --leaf leaf6.bin \
-    --big-slot --require sysinfo --assets "${APP}_assets.bin" >/dev/null
+    --require sysinfo --assets "${APP}_assets.bin" >/dev/null
 trap - ERR
 
-ROOT=$(wc -c < "${APP}.bin")
-LEAF0=$(wc -c < leaf0.bin)
-LEAF1=$(wc -c < leaf1.bin)
-LEAF2=$(wc -c < leaf2.bin)
-LEAF3=$(wc -c < leaf3.bin)
-LEAF4=$(wc -c < leaf4.bin)
-LEAF5=$(wc -c < leaf5.bin)
-LEAF6=$(wc -c < leaf6.bin)
-LEAF=$(( LEAF0 > LEAF1 ? LEAF0 : LEAF1 ))
-LEAF=$(( LEAF > LEAF2 ? LEAF : LEAF2 ))
-LEAF=$(( LEAF > LEAF3 ? LEAF : LEAF3 ))
-LEAF=$(( LEAF > LEAF4 ? LEAF : LEAF4 ))
-LEAF=$(( LEAF > LEAF5 ? LEAF : LEAF5 ))
-LEAF=$(( LEAF > LEAF6 ? LEAF : LEAF6 ))
-CODE=$(od -An -tu4 -j8 -N4 "${OUT}.app" | tr -d ' ')
-printf '\r  ✅ %-12s %5d B  (%3d%% of 12 KiB)  ->  %s.app   (big slot · paged · root %d/%d B · leaf %d/%d B)\n' \
-       "$APP_NAME" "$CODE" "$(( CODE * 100 / 12288 ))" "$OUT" \
-       "$ROOT" "$((4096 - LEAF_WIN_SIZE))" "$LEAF" "$((LEAF_WIN_SIZE))"
+# Its size class, root and largest leaf (app_report.sh).
+. ../app_report.sh
+app_report "$APP_NAME" "${OUT}.app" "${APP}.bin"

@@ -152,9 +152,6 @@ void (*const ProcessKeysFunctions[])(KEY_Code_t Key, bool bKeyPressed, bool bKey
     [DISPLAY_RXTX_LOG] = &RXTX_LOG_ProcessKeys,
 #endif
 
-#ifdef ENABLE_FEAT_K10_GPS
-    [DISPLAY_GPS] = &GPS_ProcessKeys,
-#endif
 };
 
 static_assert(ARRAY_SIZE(ProcessKeysFunctions) == DISPLAY_N_ELEM);

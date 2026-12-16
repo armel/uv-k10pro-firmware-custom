@@ -74,9 +74,6 @@ void (*const UI_DisplayFunctions[])(void) = {
     [DISPLAY_RXTX_LOG] = &UI_DisplayRxTxLog,
 #endif
 
-#ifdef ENABLE_FEAT_K10_GPS
-    [DISPLAY_GPS] = &GPS_Display,
-#endif
 };
 
 static_assert(ARRAY_SIZE(UI_DisplayFunctions) == DISPLAY_N_ELEM);

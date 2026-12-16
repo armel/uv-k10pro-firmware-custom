@@ -1,5 +1,6 @@
 /* APRS big-slot root: one loop, no feature loop in a leaf. A/B cycles the
- * three operational screens; BAND opens the modal profile editor. */
+ * three operational screens; BAND opens the modal profile editor, V/M the
+ * modal digipeater. */
 #include "aprs_app.h"
 #include "aprs_assets.h"
 
@@ -20,24 +21,53 @@ void *memset(void *dst, int value, size_t n)
     return dst;
 }
 
-char *aprs_puts(char *out, const char *text)
+char *aprs_puti(char *out, int32_t value)
+{
+    return aprs.A->append_i32(out, value);
+}
+
+char *aprs_put(char *out, const char *text)
 {
     while (*text) *out++ = *text++;
     return out;
 }
 
-char *aprs_puti(char *out, int32_t value)
+_Static_assert(RX_T_TITLE == 0u && TX_T_TITLE == 0u && MSG_T_TITLE == 0u &&
+               EDIT_T_TITLE == 0u && DIGI_T_TITLE == 0u,
+               "aprs_page_begin() prints the title at ui + 0");
+
+/* The header every page starts from: its UI texts (title at offset 0) read
+ * into ui, a blank screen, the title capsule up to title_end, the battery. */
+void aprs_page_begin(char *ui, uint16_t offset, uint16_t length, uint8_t title_end)
 {
-    return aprs.A->append_i32(out, value);
+    const app_api_t *A = aprs.A;
+    A->asset_read(offset, ui, length);
+    A->display_clear();
+    A->status_clear();
+    A->print_inverse(ui, 2u, 0u, true, true, title_end);
+    A->draw_battery();
+}
+
+/* RX and Messages poll the resident receiver. Leaving either stops it:
+ * nothing polls on TX and Edit, nor during a transmission. */
+void aprs_rx_leave(void)
+{
+    const app_api_t *A = aprs.A;
+    A->aprs_ctl(APP_APRS_RX_STOP, 0u, NULL);
+    A->set_af(APP_AF_MUTE);
+    A->audio_path(false);
 }
 
 /* Expand one packed 20x20 monochrome icon directly into three framebuffer
  * pages.  Icons carry no padding: 20 little-endian bits per column, hence
  * exactly 50 bytes. RX/TX use shift 1; Edit uses shift 4 to retain its current
  * vertical placement. The temporary buffer lives on the caller's stack. */
-void aprs_draw_symbol(uint8_t symbol, uint8_t x, uint8_t page, uint8_t shift)
+void aprs_draw_symbol(uint8_t symbol, uint8_t overlay_place)
 {
     uint8_t packed[SYM_PACKED_BYTES];
+    uint8_t x=108u,page=4u,shift=1u;
+    if(overlay_place&APRS_SYMBOL_EDIT_FLAG){ x=79u; page=2u; shift=4u; }
+    const uint8_t overlay=(uint8_t)(overlay_place&~APRS_SYMBOL_EDIT_FLAG);
     const uint16_t offset =
         (uint16_t)(SYM_BITMAPS + (uint16_t)symbol * SYM_PACKED_BYTES);
     aprs.A->asset_read(offset, packed, sizeof packed);
@@ -58,20 +88,20 @@ void aprs_draw_symbol(uint8_t symbol, uint8_t x, uint8_t page, uint8_t shift)
             pixels >>= 8;
         }
     }
-}
-
-/* Complete the two low rows of RX's framed overlay badge.  Keeping this tiny
- * byte loop in the root saves scarce RX-leaf code; the caller has already
- * copied the top columns and passes its page-5 destination. */
-void aprs_overlay_bottom(const uint8_t *top, uint8_t *bottom)
-{
-    for (uint8_t x = 0u; x < RX_OVERLAY_BADGE_LEN; x++)
-        bottom[x] = (uint8_t)((bottom[x] & 0xF8u) |
-                              ((top[x] | top[x] >> 7) & 3u));
+    if(!overlay) return;
+    /* One framed 3x5 qualifier shared by RX, TX and Edit. */
+    uint8_t *top=aprs.A->fb[page]+x,*bottom=aprs.A->fb[page+1u]+x;
+    aprs.A->asset_read(RX_OVERLAY_BADGE,top,RX_OVERLAY_BADGE_LEN);
+    for (uint8_t column=0u;column<RX_OVERLAY_BADGE_LEN;column++)
+        bottom[column]=(uint8_t)((bottom[column]&0xF8u)|
+                                 ((top[column]|top[column]>>7)&3u));
+    aprs.text[0]=(char)overlay; aprs.text[1]='\0';
+    aprs.A->print_tiny(aprs.text,(uint8_t)(x+2u),(uint8_t)(page*8u+3u),false,true);
 }
 
 static uint8_t screen_leaf(uint8_t screen)
 {
+    if (screen == APRS_SCREEN_DIGI) return APRS_LEAF_DIGI;
     return screen == APRS_SCREEN_EDIT ? APRS_LEAF_EDIT : screen;
 }
 
@@ -108,40 +138,38 @@ static bool switch_screen(uint8_t screen, uint8_t held)
 {
     if (screen == aprs.screen) return true;
     if (aprs_ops.leave) aprs_ops.leave();
-    if (screen == APRS_SCREEN_EDIT) aprs.return_screen = aprs.screen;
+    if (screen >= APRS_SCREEN_EDIT) aprs.return_screen = aprs.screen;
     return open_screen(screen, held, false);
 }
 
-static bool send_frame(uint8_t held)
-{
-    if (aprs_ops.leave) aprs_ops.leave();
-    if (!build_frame(APRS_BUILD_BEACON) || !aprs_modem_send())
-        aprs.tx_result = 2u;
-    else
-        aprs.tx_result = 1u;
-    return open_screen(APRS_SCREEN_TX, held, true);
-}
-
-static bool send_message(uint8_t held)
+/* Build a beacon or a message (kind), or take the digipeater's queued frame
+ * (kind 0), send it, then resume the screen that asked: it reads tx_result.
+ * The codec may leave NO_CALL in tx_result when it builds no frame. */
+static bool transmit(uint8_t kind, uint8_t held)
 {
     if (aprs_ops.leave) aprs_ops.leave();
     aprs.tx_result = APRS_TX_RESULT_FAILED;
-    if (!build_frame(APRS_BUILD_MESSAGE)) {
-        return open_screen(APRS_SCREEN_MSG, held, true);
-    }
-    aprs.tx_result = aprs_modem_send() ? APRS_TX_RESULT_SENT : APRS_TX_RESULT_FAILED;
-    return open_screen(APRS_SCREEN_MSG, held, true);
+    if ((kind ? build_frame(kind) : aprs.A->leaf_load(APRS_LEAF_TRANSPORT)) &&
+        aprs_modem_send())
+        aprs.tx_result = APRS_TX_RESULT_SENT;
+    return open_screen(aprs.screen, held, true);
 }
 
 static bool apply_action(uint8_t action, uint8_t held)
 {
     if (action == APRS_ACT_NONE) return true;
+    if (action == APRS_ACT_EDIT_REDRAW) {
+        if (!aprs.A->leaf_load(APRS_LEAF_EDIT_RENDER)) return false;
+        (void)aprs_ops.service();
+        return aprs.A->leaf_load(APRS_LEAF_EDIT);
+    }
     if (action == APRS_ACT_EXIT) return false;
-    if (action == APRS_ACT_SEND) return send_frame(held);
+    if (action == APRS_ACT_SEND) return transmit(APRS_BUILD_BEACON, held);
     if (action == APRS_ACT_RX) return switch_screen(APRS_SCREEN_RX, held);
     if (action == APRS_ACT_MSG) return switch_screen(APRS_SCREEN_MSG, held);
     if (action == APRS_ACT_TX) return switch_screen(APRS_SCREEN_TX, held);
-    if (action == APRS_ACT_SEND_MSG) return send_message(held);
+    if (action == APRS_ACT_SEND_MSG) return transmit(APRS_BUILD_MESSAGE, held);
+    if (action == APRS_ACT_DIGI_SEND) return transmit(0u, held);
     return false;
 }
 
@@ -162,31 +190,18 @@ void app_main(const app_api_t *api)
     aprs.text = text;
     aprs.running = true;
     aprs.return_screen = APRS_SCREEN_COUNT;
-    aprs.tx_level = 66u;
-    workspace.message.id = 1u;
 
-    /* Asset offset zero points back into this app's profile + TX settings. */
-    api->cfg_load((uint8_t *)&workspace.store, sizeof workspace.store);
-    if (workspace.store.config[0] == APRS_TX_CFG_MAGIC) {
-        aprs.tx_level = workspace.store.config[APRS_TX_CFG_LEVEL];
-        aprs.tx_twist = (int8_t)workspace.store.config[APRS_TX_CFG_TWIST];
-        aprs.tx_view = workspace.store.config[APRS_TX_CFG_VIEW];
-        aprs.tx_interval = workspace.store.config[APRS_TX_CFG_INTERVAL];
-    }
-
-    /* A silent launch takes exactly one resident job before touching the UI.
-     * The same transport leaf is used by visible transmissions. */
-    app_aprs_tx_job_t *const job = &workspace.page.tx.job;
-    if (api->aprs_ctl(APP_APRS_TX_JOB, 0u, job) == (int32_t)sizeof(*job)) {
-        const uint8_t kind = job->kind == APP_APRS_TX_JOB_BEACON ? APRS_BUILD_BEACON :
-                             job->kind == APP_APRS_TX_JOB_ACK ? APRS_BUILD_ACK : 0u;
-        bool sent = false;
-        if (kind && build_frame(kind) &&
-            api->aprs_ctl(APP_APRS_TX_GUARD, 0u, NULL) > 0)
-            sent = aprs_modem_send();
-        api->aprs_ctl(APP_APRS_TX_DONE, sent ? 1u : 0u, NULL);
+    /* The transport bank loads the settings and runs a silent launch's one
+     * job (clearing aprs.running) before anything touches the UI: that code
+     * then takes no root bytes, which stay resident beside every page. A bank
+     * that does not load answers a silent job as not sent; TX_DONE without
+     * a taken job is refused harmlessly by the firmware. */
+    if (!api->leaf_load(APRS_LEAF_TRANSPORT)) {
+        api->aprs_ctl(APP_APRS_TX_DONE, 0u, NULL);
         return;
     }
+    aprs_ops.enter(0u, false);
+    if (!aprs.running) return;
 
     if (api->handoff_read(&intent, sizeof intent, NULL) < 1 ||
         intent >= APRS_SCREEN_COUNT)
@@ -201,10 +216,16 @@ void app_main(const app_api_t *api)
         const bool pressed = key != APP_KEY_INVALID && key != aprs.previous_key;
         if (pressed && !aprs.nav_locked) {
             uint8_t target = APRS_SCREEN_COUNT;
-            if (key == APP_KEY_K10_AB && aprs.screen != APRS_SCREEN_EDIT)
-                target = next_screen(aprs.screen);
-            else if (key == APP_KEY_K10_BAND && aprs.screen != APRS_SCREEN_EDIT)
-                target = APRS_SCREEN_EDIT;
+            if (aprs.screen == APRS_SCREEN_DIGI) {
+                /* Back where V/M came from; launched straight into the
+                 * digipeater, there is none and EXIT reaches the leaf. */
+                if (key == APP_KEY_K10_VM || key == APP_KEY_EXIT)
+                    target = aprs.return_screen;
+            } else if (aprs.screen != APRS_SCREEN_EDIT) {
+                if (key == APP_KEY_K10_AB) target = next_screen(aprs.screen);
+                else if (key == APP_KEY_K10_BAND) target = APRS_SCREEN_EDIT;
+                else if (key == APP_KEY_K10_VM) target = APRS_SCREEN_DIGI;
+            }
             if (target < APRS_SCREEN_COUNT) {
                 if (!switch_screen(target, key)) break;
                 aprs.previous_key = key;

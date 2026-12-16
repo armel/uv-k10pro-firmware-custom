@@ -39,22 +39,21 @@
 #define CORE_CAL_STAGE      6u
 #define CORE_UNUSED_MID     7u
 #define CORE_APRS_LOG       8u
-#define CORE_GPS_MAP        9u
-#define CORE_BOOT_LOGO      10u
-#define CORE_RXTX_LOG       11u
-#define CORE_ALIGNMENT      12u
+#define CORE_APP_POOL_HIGH  9u
+#define CORE_GPS_MAP        10u
+#define CORE_BOOT_LOGO      11u
+#define CORE_RXTX_LOG       12u
+#define CORE_ALIGNMENT      13u
 
-#define FW_SLOT_FIRST       13u
+#define FW_SLOT_FIRST       14u
 #define FW_SLOT_COUNT       5u
 #define CONFIG_FIRST        (FW_SLOT_FIRST + FW_SLOT_COUNT)
 #define CONFIG_COUNT        4u
 #define STATE_FIRST         (CONFIG_FIRST + CONFIG_COUNT)
 #define APP_SLOT_FIRST      (STATE_FIRST + 2u)
-#define APP_CLASSIC_COUNT   128u
-#define APP_BIG_SLOT_FIRST  APP_CLASSIC_COUNT
-#define APP_BIG_SLOT_COUNT  32u
-#define APP_SLOT_COUNT      (APP_CLASSIC_COUNT + APP_BIG_SLOT_COUNT)
-#define FW_ASSET_FIRST      (APP_SLOT_FIRST + APP_SLOT_COUNT)
+#define APP_SLOT_COUNT      192u          /* slot n: the app whose header is page n */
+#define APP_POOL_TAIL       (APP_SLOT_FIRST + APP_SLOT_COUNT)  /* pages 192..255 */
+#define FW_ASSET_FIRST      (APP_POOL_TAIL + 1u)
 #define FW_ASSET_COUNT      FW_SLOT_COUNT
 #define BREAK_ENTRY         (FW_ASSET_FIRST + FW_ASSET_COUNT)  /* before the registers: own space */
 #define SEC_FIRST           (BREAK_ENTRY + 1u)
@@ -70,22 +69,31 @@
 #define FW_FLAG_COMMITTED   0x0001u
 #define FW_IMAGE_MAX        0x0001D800u
 
-#define APP_REGION_BASE     0x002EC000u
-#define APP_SLOT_STRIDE     0x00002000u
-#define APP_BIG_REGION_TOP  0x00160000u
-#define APP_BIG_SLOT_STRIDE 0x00004000u
+/* The app pool (App/apps/app_overlay.h): 384 pages of 4 KiB, 0..255 upward
+ * from APP_POOL_LOW_BASE, 256..383 downward from APP_POOL_HIGH_TOP. Slot n is
+ * the app whose header is page n (0..191); the rest of an app is wherever its
+ * page map says. A header page without a valid header is free, or a page of
+ * another app: telling which needs every map, which this map does not read. */
+#define APP_POOL_LOW_BASE   0x002EC000u
+#define APP_POOL_LOW_PAGES  256u
+#define APP_POOL_HIGH_TOP   0x00160000u
+#define APP_POOL_HIGH_PAGES 128u
+#define APP_PAGE_SIZE       0x00001000u
 #define APP_MAGIC           0x31504146u
-#define APP_HEADER_VERSION  1u
+#define APP_HEADER_VERSION  2u
 #define APP_FLAG_COMMITTED  0x0001u
 #define APP_FLAG_PAGED      0x1000u
 #define APP_CODE_MAX        0x00001000u
-#define APP_BIG_CODE_MAX    0x00003000u
+#define APP_PAGED_CODE_MAX  (64u * APP_PAGE_SIZE)
+#define APP_MAP_OFFSET      0x00000064u   /* page map, in the header page */
+#define APP_MAP_MAX         64u
+#define APP_POOL_TAIL_BASE  (APP_POOL_LOW_BASE + APP_SLOT_COUNT * APP_PAGE_SIZE)
 
 #define CAL_STAGE_BASE      0x000B0000u
 #define CAL_STAGE_SIZE      0x00002000u
 #define APRS_LOG_BASE       0x000DE000u
 #define APRS_LOG_SIZE       0x00002000u
-#define APP_BIG_REGION_BASE (APP_BIG_REGION_TOP - APP_BIG_SLOT_COUNT * APP_BIG_SLOT_STRIDE)
+#define APP_POOL_HIGH_BASE  (APP_POOL_HIGH_TOP - APP_POOL_HIGH_PAGES * APP_PAGE_SIZE)
 
 #define FW_ASSET_REGION_BASE 0x003EC000u
 #define FW_ASSET_SLOT_SIZE   0x00004000u
@@ -100,13 +108,14 @@
 
 #define ZONE_CONFIG_FIRST   FW_SLOT_FIRST
 #define ZONE_STATE_FIRST    (ZONE_CONFIG_FIRST + CONFIG_COUNT)
-#define ZONE_FW_ASSET_FIRST (ZONE_STATE_FIRST + 2u)
+#define ZONE_POOL_TAIL      (ZONE_STATE_FIRST + 2u)   /* then the FW assets */
 
 #define DESC_FW_SLOT        FW_SLOT_FIRST
 #define DESC_CONFIG         (DESC_FW_SLOT + 1u)
 #define DESC_APP_SLOT       (DESC_CONFIG + 1u)
 #define DESC_FW_ASSET       (DESC_APP_SLOT + 1u)
-#define DESC_SEC_BLANK      (DESC_FW_ASSET + 1u)
+#define DESC_POOL_TAIL      (DESC_FW_ASSET + 1u)
+#define DESC_SEC_BLANK      (DESC_POOL_TAIL + 1u)
 
 /* BY25Q32ES security registers: register n (1..3) is at n << 12 in the space
  * of RDSCUR, and its OTP lock bit LBn is bit n + 2 of status register 2. */
@@ -184,13 +193,13 @@ _Static_assert(sizeof(app_header_t) == 64u && offsetof(app_header_t, name) == 20
 _Static_assert(sizeof(state_record_t) == 24u &&
                offsetof(state_record_t, state_crc32) == 20u,
                "multiboot state layout changed");
-_Static_assert(APP_REGION_BASE + APP_CLASSIC_COUNT * APP_SLOT_STRIDE ==
+_Static_assert(APP_POOL_LOW_BASE + APP_POOL_LOW_PAGES * APP_PAGE_SIZE ==
                FW_ASSET_REGION_BASE,
-               "classic app region must end where firmware assets start");
-_Static_assert(APP_BIG_REGION_BASE == APRS_LOG_BASE + APRS_LOG_SIZE,
-               "big slots must start immediately after the APRS log");
-_Static_assert(APP_BIG_REGION_TOP == 0x00160000u,
-               "big slots must end where the offline GPS map starts");
+               "the app pool's low pages must end where firmware assets start");
+_Static_assert(APP_POOL_HIGH_BASE == APRS_LOG_BASE + APRS_LOG_SIZE,
+               "the app pool's high pages must start right after the APRS log");
+_Static_assert(APP_POOL_HIGH_TOP == 0x00160000u,
+               "the app pool must end where the offline GPS map starts");
 _Static_assert(CAL_STAGE_BASE + CAL_STAGE_SIZE <= APRS_LOG_BASE,
                "calibration staging must stay below the APRS log");
 _Static_assert(FW_ASSET_REGION_BASE + FW_ASSET_COUNT * FW_ASSET_SLOT_SIZE ==
@@ -225,23 +234,50 @@ struct globals {
 static struct globals g;
 #define A (g.api)
 
-static const uint32_t first_starts[] = {
-    0x000000u, 0x010000u, 0x020000u, 0x021000u, 0x050000u,
-    0x0A6000u, CAL_STAGE_BASE, 0x0B2000u, APRS_LOG_BASE,
-    0x160000u, 0x200000u, 0x201000u, 0x209000u,
+/* The entries in runs, in flash order: first entry, its type capsule (T_TYPE
+ * index; a security register adds its lock bit), start and stride (the size
+ * of a single zone), in 256-byte units. An entry belongs to the last run that
+ * starts at or before it; a security register is SEC_SIZE long. */
+typedef struct {
+    uint8_t first;
+    uint8_t type;
+    uint16_t base;
+    uint16_t stride;
+} run_t;
+
+#define RUN(first, type, base, stride) \
+    { (uint8_t)(first), (uint8_t)(type), \
+      (uint16_t)((base) >> 8), (uint16_t)((stride) >> 8) }
+
+static const run_t runs[] = {
+    RUN(CORE_CONFIG0, 0u, 0x000000u, 0x010000u),
+    RUN(CORE_STOCK_DATA, 2u, 0x010000u, 0x010000u),
+    RUN(CORE_CALIBRATION, 1u, 0x020000u, 0x001000u),
+    RUN(CORE_STOCK_APRS, 2u, 0x021000u, 0x02F000u),
+    RUN(CORE_STOCK_FONTS, 2u, 0x050000u, 0x056000u),
+    RUN(CORE_UNUSED_LOW, 4u, 0x0A6000u, 0x00A000u),
+    RUN(CORE_CAL_STAGE, 1u, CAL_STAGE_BASE, CAL_STAGE_SIZE),
+    RUN(CORE_UNUSED_MID, 4u, CAL_STAGE_BASE + CAL_STAGE_SIZE,
+        APRS_LOG_BASE - CAL_STAGE_BASE - CAL_STAGE_SIZE),
+    RUN(CORE_APRS_LOG, 5u, APRS_LOG_BASE, APRS_LOG_SIZE),
+    RUN(CORE_APP_POOL_HIGH, 8u, APP_POOL_HIGH_BASE, APP_POOL_HIGH_PAGES * APP_PAGE_SIZE),
+    RUN(CORE_GPS_MAP, 4u, APP_POOL_HIGH_TOP, 0x200000u - APP_POOL_HIGH_TOP),
+    RUN(CORE_BOOT_LOGO, 3u, 0x200000u, 0x001000u),
+    RUN(CORE_RXTX_LOG, 5u, 0x201000u, 0x008000u),
+    RUN(CORE_ALIGNMENT, 4u, 0x209000u, 0x001000u),
+    RUN(FW_SLOT_FIRST, 6u, FW_SLOT_BASE, FW_SLOT_STRIDE),
+    RUN(CONFIG_FIRST, 0u, 0x2AA000u, 0x010000u),
+    RUN(STATE_FIRST, 7u, STATE_BASE, STATE_SECTOR),
+    RUN(APP_SLOT_FIRST, 8u, APP_POOL_LOW_BASE, APP_PAGE_SIZE),
+    RUN(APP_POOL_TAIL, 8u, APP_POOL_TAIL_BASE, FW_ASSET_REGION_BASE - APP_POOL_TAIL_BASE),
+    RUN(FW_ASSET_FIRST, 9u, FW_ASSET_REGION_BASE, FW_ASSET_SLOT_SIZE),
+    RUN(SEC_FIRST, 11u, SEC_BASE, SEC_STRIDE),
 };
 
-static const uint32_t first_ends[] = {
-    0x00FFFFu, 0x01FFFFu, 0x020FFFu, 0x04FFFFu, 0x0A5FFFu,
-    0x0AFFFFu, CAL_STAGE_BASE + CAL_STAGE_SIZE - 1u, 0x0DDFFFu,
-    APRS_LOG_BASE + APRS_LOG_SIZE - 1u, 0x1FFFFFu, 0x200FFFu,
-    0x208FFFu, 0x209FFFu,
-};
-
-_Static_assert(sizeof(first_starts) / sizeof(first_starts[0]) == FW_SLOT_FIRST,
-               "first zone starts must match FW_SLOT_FIRST");
-_Static_assert(sizeof(first_ends) / sizeof(first_ends[0]) == FW_SLOT_FIRST,
-               "first zone ends must match FW_SLOT_FIRST");
+_Static_assert(FW_SLOT_BASE == 0x209000u + 0x001000u &&
+               STATE_BASE == 0x2AA000u + CONFIG_COUNT * 0x010000u &&
+               APP_POOL_LOW_BASE == STATE_BASE + 2u * STATE_SECTOR,
+               "the runs must follow each other");
 
 /* Entry shown at the top for keys 0..9: core sections, 0 the end. */
 static const uint8_t section_entries[10] = {
@@ -347,45 +383,21 @@ static void load_security(void)
     spi_release();
 }
 
-static uint32_t app_slot_base(uint8_t slot)
+static const run_t *entry_run(uint16_t entry)
 {
-    if (slot >= APP_BIG_SLOT_FIRST)
-        return APP_BIG_REGION_TOP -
-               ((uint32_t)slot - APP_BIG_SLOT_FIRST + 1u) * APP_BIG_SLOT_STRIDE;
-    return APP_REGION_BASE + (uint32_t)slot * APP_SLOT_STRIDE;
+    const run_t *run = &runs[sizeof(runs) / sizeof(runs[0]) - 1u];
+    while (entry < run->first)
+        run--;
+    return run;
 }
 
-static uint32_t app_slot_size(uint8_t slot)
-{
-    return slot >= APP_BIG_SLOT_FIRST ? APP_BIG_SLOT_STRIDE : APP_SLOT_STRIDE;
-}
-
+/* Never asked for the break, which has no range of its own. */
 static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
 {
-    if (entry < FW_SLOT_FIRST) {
-        *start = first_starts[entry];
-        *end = first_ends[entry];
-    } else if (entry < CONFIG_FIRST) {
-        *start = FW_SLOT_BASE + (uint32_t)(entry - FW_SLOT_FIRST) * FW_SLOT_STRIDE;
-        *end = *start + FW_SLOT_STRIDE - 1u;
-    } else if (entry < STATE_FIRST) {
-        *start = 0x2AA000u + (uint32_t)(entry - CONFIG_FIRST) * 0x00010000u;
-        *end = *start + 0x0000FFFFu;
-    } else if (entry < APP_SLOT_FIRST) {
-        *start = STATE_BASE + (uint32_t)(entry - STATE_FIRST) * STATE_SECTOR;
-        *end = *start + STATE_SECTOR - 1u;
-    } else if (entry < FW_ASSET_FIRST) {
-        const uint8_t slot = (uint8_t)(entry - APP_SLOT_FIRST);
-        *start = app_slot_base(slot);
-        *end = *start + app_slot_size(slot) - 1u;
-    } else if (entry < BREAK_ENTRY) {
-        *start = FW_ASSET_REGION_BASE +
-                 (uint32_t)(entry - FW_ASSET_FIRST) * FW_ASSET_SLOT_SIZE;
-        *end = *start + FW_ASSET_SLOT_SIZE - 1u;
-    } else {
-        *start = SEC_BASE + (uint32_t)(entry - SEC_FIRST) * SEC_STRIDE;
-        *end = *start + SEC_SIZE - 1u;
-    }
+    const run_t *run = entry_run(entry);
+    const uint32_t stride = (uint32_t)run->stride << 8;
+    *start = ((uint32_t)run->base << 8) + (uint32_t)(entry - run->first) * stride;
+    *end = *start + (entry >= SEC_FIRST ? SEC_SIZE : stride) - 1u;
 }
 
 static void format_range(char *out, uint32_t start, uint32_t end)
@@ -399,9 +411,8 @@ static void format_range(char *out, uint32_t start, uint32_t end)
     put_hex6(out, end);
 }
 
-static void format_size(char *out, uint32_t start, uint32_t end)
+static void format_size(char *out, uint32_t bytes)
 {
-    const uint32_t bytes = end - start + 1u;
     if (bytes < 1024u) {
         out = put_u32(out, bytes);
         *out++ = ' ';
@@ -472,14 +483,51 @@ static bool read_fw_header(uint8_t slot, fw_header_t *header)
 
 static bool read_app_header(uint8_t slot, app_header_t *header)
 {
-    A->sys_storage_read(app_slot_base(slot), header, sizeof(*header));
-    const uint32_t code_max = slot >= APP_BIG_SLOT_FIRST &&
-                              (header->flags & APP_FLAG_PAGED) != 0u
-        ? APP_BIG_CODE_MAX : APP_CODE_MAX;
+    A->sys_storage_read(APP_POOL_LOW_BASE + (uint32_t)slot * APP_PAGE_SIZE,
+                        header, sizeof(*header));
+    const uint32_t code_max = (header->flags & APP_FLAG_PAGED) != 0u
+        ? APP_PAGED_CODE_MAX : APP_CODE_MAX;
     return header->magic == APP_MAGIC &&
            header->hdr_version == APP_HEADER_VERSION &&
            (header->flags & APP_FLAG_COMMITTED) != 0u &&
            header->code_size != 0u && header->code_size <= code_max;
+}
+
+/* The pages of an app past its header page, from its page map (app_map_t in
+ * app_overlay.h, written before the header, its CRC checked by the firmware
+ * at launch): how many, 0 when the slot holds no app, and the lowest and
+ * highest byte they cover. They need not follow each other, nor the header
+ * page. */
+static uint8_t app_pages(uint8_t slot, uint32_t *low, uint32_t *high)
+{
+    struct {
+        uint16_t crc;
+        uint8_t count;
+        uint8_t reserved;
+        uint16_t page[APP_MAP_MAX];
+    } map;
+    app_header_t header;
+
+    if (!read_app_header(slot, &header))
+        return 0u;
+    A->sys_storage_read(APP_POOL_LOW_BASE + (uint32_t)slot * APP_PAGE_SIZE +
+                        APP_MAP_OFFSET, &map, sizeof(map));
+    if (map.count > APP_MAP_MAX)
+        return 0u;
+    *low = 0xFFFFFFFFu;
+    *high = 0u;
+    for (uint8_t index = 0u; index < map.count; index++) {
+        const uint16_t page = map.page[index];
+        const uint32_t base = page < APP_POOL_LOW_PAGES
+            ? APP_POOL_LOW_BASE + (uint32_t)page * APP_PAGE_SIZE
+            : APP_POOL_HIGH_TOP - (uint32_t)(page - APP_POOL_LOW_PAGES + 1u) * APP_PAGE_SIZE;
+        if (base < *low)
+            *low = base;
+        if (base > *high)
+            *high = base;
+    }
+    *high += APP_PAGE_SIZE - 1u;
+    return map.count;
 }
 
 /* Copy the printable prefix of a header string; returns the new end. */
@@ -654,11 +702,12 @@ static void format_label(uint16_t entry, char *out)
     } else if (entry < APP_SLOT_FIRST) {
         const uint16_t zone = ZONE_STATE_FIRST + entry - STATE_FIRST;
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
-    } else if (entry < FW_ASSET_FIRST) {
+    } else if (entry < APP_POOL_TAIL) {
         format_slot((uint8_t)(entry - APP_SLOT_FIRST), false, out);
     } else {
-        /* the break has no label of its own */
-        const uint16_t zone = ZONE_FW_ASSET_FIRST + entry - FW_ASSET_FIRST -
+        /* the pool's pages 192..255, the FW assets; the break has no label
+         * of its own */
+        const uint16_t zone = ZONE_POOL_TAIL + entry - APP_POOL_TAIL -
                               (entry > BREAK_ENTRY);
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     }
@@ -677,11 +726,11 @@ static void format_description(uint16_t entry, char *out)
     } else if (entry < APP_SLOT_FIRST) {
         format_state_description((uint8_t)(entry - STATE_FIRST), out);
         return;
-    } else if (entry < FW_ASSET_FIRST) {
+    } else if (entry < APP_POOL_TAIL) {
         format_app_description((uint8_t)(entry - APP_SLOT_FIRST), out);
         return;
     } else if (entry < BREAK_ENTRY) {
-        description = DESC_FW_ASSET;
+        description = entry == APP_POOL_TAIL ? DESC_POOL_TAIL : DESC_FW_ASSET;
     } else {
         /* "37 bytes written", or "Blank, all bytes FF" */
         const uint16_t used = g.sec_used[entry - SEC_FIRST];
@@ -696,31 +745,10 @@ static void format_description(uint16_t entry, char *out)
 
 static uint8_t entry_type(uint16_t entry)
 {
+    uint8_t type = entry_run(entry)->type;
     if (entry >= SEC_FIRST)                         /* SEC, or LOCK */
-        return (uint8_t)(11u + ((g.sec_locks >> (entry - SEC_FIRST)) & 1u));
-    if (entry == CORE_CONFIG0 || (entry >= CONFIG_FIRST && entry < STATE_FIRST))
-        return 0u;
-    if (entry == CORE_CALIBRATION || entry == CORE_CAL_STAGE)
-        return 1u;
-    if (entry == CORE_STOCK_DATA || entry == CORE_STOCK_APRS ||
-        entry == CORE_STOCK_FONTS)
-        return 2u;
-    if (entry == CORE_BOOT_LOGO)
-        return 3u;
-    if (entry == CORE_UNUSED_LOW || entry == CORE_UNUSED_MID ||
-        entry == CORE_GPS_MAP || entry == CORE_ALIGNMENT)
-        return 4u;
-    if (entry == CORE_APRS_LOG || entry == CORE_RXTX_LOG)
-        return 5u;
-    if (entry >= FW_SLOT_FIRST && entry < CONFIG_FIRST)
-        return 6u;
-    if (entry >= STATE_FIRST && entry < APP_SLOT_FIRST)
-        return 7u;
-    if (entry >= APP_SLOT_FIRST && entry < FW_ASSET_FIRST)
-        return 8u;
-    if (entry >= FW_ASSET_FIRST && entry < BREAK_ENTRY)
-        return 9u;
-    return 9u;
+        type += (g.sec_locks >> (entry - SEC_FIRST)) & 1u;
+    return type;
 }
 
 static void draw_type_capsule(uint16_t entry, uint8_t line)
@@ -755,10 +783,10 @@ static void draw_unused_band(uint8_t line)
     A->draw_line(A->fb, 7, y, 7, y + 7, true);
 }
 
-static void print_size(uint32_t start, uint32_t end, uint8_t y)
+static void print_size(uint32_t bytes, uint8_t y)
 {
     char size[8];
-    format_size(size, start, end);
+    format_size(size, bytes);
     A->print_tiny(size, (uint8_t)(127u - text_length(size) * 4u), y, false, true);
 }
 
@@ -803,13 +831,35 @@ static void draw_row(uint16_t row, uint8_t line)
         format_description(entry, description);
         A->print_tiny(description, text_x, y, false, true);
     } else {
-        char range[20];
+        char range[24];
         uint32_t start;
         uint32_t end;
         entry_range(entry, &start, &end);
         format_range(range, start, end);
+        uint32_t bytes = end - start + 1u;
+        if (entry >= APP_SLOT_FIRST && entry < APP_POOL_TAIL) {
+            /* An app: "0x2EC000 3AC000-3B3FFF", its header page then the
+             * span of its other pages, '*' when they leave gaps; the size
+             * counts every page of the app. */
+            uint32_t low;
+            uint32_t high;
+            const uint8_t pages = app_pages((uint8_t)(entry - APP_SLOT_FIRST),
+                                            &low, &high);
+            if (pages != 0u) {
+                char *out = &range[8];
+                *out++ = ' ';
+                out = put_hex6(out, low);
+                *out++ = '-';
+                out = put_hex6(out, high);
+                if (high - low + 1u != (uint32_t)pages * APP_PAGE_SIZE) {
+                    *out++ = '*';
+                    *out = '\0';
+                }
+                bytes += (uint32_t)pages * APP_PAGE_SIZE;
+            }
+        }
         A->print_tiny(range, text_x, y, false, true);
-        print_size(start, end, y);
+        print_size(bytes, y);
     }
 }
 

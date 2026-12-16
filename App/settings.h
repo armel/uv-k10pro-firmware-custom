@@ -394,7 +394,8 @@ void SETTINGS_K10SaveKeypadMap(void);
 
 // Resident APRS options (app/aprs.c): packed flags and a format marker at
 // 0xA18E..0xA18F. All are off when the marker is missing. "Reset All" erases
-// them with the sector. 0xA7 was the legacy AprsRx-only record.
+// them with the sector. 0xA7 was the legacy AprsRx-only record. The EEPROM
+// view maps this record on its own, so CHIRP can edit it.
 #define K10_APRS_ADDR         0x00A18Eu
 #define K10_APRS_MAGIC_LEGACY 0xA7u
 #define K10_APRS_MAGIC        0xA8u

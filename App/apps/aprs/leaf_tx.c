@@ -14,7 +14,6 @@
 #define TX_CAPS_X     40u
 #define F_X           70u
 #define SCROLL_X      72u
-#define SYM_X         108u
 
 enum { ST_IDLE=0u,ST_TX,ST_DENIED,ST_NOCALL };
 static const uint8_t minutes[]={0u,1u,5u,15u,30u,60u};
@@ -30,6 +29,8 @@ typedef struct __attribute__((may_alias)) {
 _Static_assert(sizeof(tx_state_t) <= APRS_LEAF_STATE_MAX,
                "APRS TX state exceeds the shared leaf slot");
 #define g APRS_LEAF_STATE(tx_state_t)
+
+#define put aprs_put
 
 static void arm(void){ g.due=g.A->ticks_ms()+(uint32_t)minutes[g.interval]*60000u; }
 
@@ -67,9 +68,7 @@ static void draw(void)
     char ui[TX_UI_LEN] __attribute__((aligned(4)));
     const app_api_t *A=g.A;
     char *out;
-    A->asset_read(TX_UI,ui,sizeof ui);
-    A->display_clear(); A->status_clear();
-    A->print_inverse(ui+TX_T_TITLE,2u,0u,true,true,30u);
+    aprs_page_begin(ui,TX_UI,sizeof ui,30u);
     if(g.status==ST_TX) A->print_inverse(ui+TX_T_TX,TX_CAPS_X,0u,true,true,72u);
     else if(g.interval){
         out=aprs_puti(aprs.text,minutes[g.interval]); *out++='m'; *out='\0';
@@ -85,18 +84,17 @@ static void draw(void)
         if(mark) A->asset_read((uint16_t)(TX_ICONS+9u+(mark-1u)*5u),
                                A->status_line+SCROLL_X,5u);
     }
-    A->draw_battery();
 
     for(uint8_t x=0u;x<128u;x++) A->fb[3][x]=(uint8_t)((A->fb[3][x]&0x7fu)|((~x&1u)<<7));
     A->draw_frequency(A->tx_freq(),0u,4u);
-    aprs_draw_symbol(aprs.tx_symbol,SYM_X,4u,1u);
+    aprs_draw_symbol(aprs.tx_symbol,aprs.tx_overlay);
 
     if(g.status==ST_DENIED || g.status==ST_NOCALL)
-        out=aprs_puts(aprs.text,g.status==ST_DENIED?ui+TX_T_DENIED:ui+TX_T_NOCALL);
+        out=put(aprs.text,g.status==ST_DENIED?ui+TX_T_DENIED:ui+TX_T_NOCALL);
     else {
-        out=aprs_puts(aprs.text,ui+TX_T_LVL); out=aprs_puti(out,g.level);
-        out=aprs_puts(out,ui+TX_T_TW); if(g.twist>0) *out++='+'; out=aprs_puti(out,g.twist);
-        out=aprs_puts(out,ui+TX_T_SENT); out=aprs_puti(out,aprs.tx_sent);
+        out=put(aprs.text,ui+TX_T_LVL); out=aprs_puti(out,g.level);
+        out=put(out,ui+TX_T_TW); if(g.twist>0) *out++='+'; out=aprs_puti(out,g.twist);
+        out=put(out,ui+TX_T_SENT); out=aprs_puti(out,aprs.tx_sent);
     }
     *out='\0'; A->print_tiny(aprs.text,0u,49u,false,true);
     A->blit_status(); A->blit_full();
@@ -120,8 +118,7 @@ static void enter(uint8_t held,bool resume)
     g.interval=aprs.tx_interval<sizeof minutes?aprs.tx_interval:0u;
     g.status=aprs.tx_len?ST_IDLE:ST_NOCALL;
     if(resume) g.status=aprs.tx_result==1u?ST_IDLE:ST_DENIED;
-    aprs.tx_result=0u; g.loop_at=g.A->ticks_ms(); arm(); g.A->backlight_on();
-    aprs.nav_locked=false;
+    aprs.tx_result=0u; g.loop_at=g.A->ticks_ms(); arm(); g.A->backlight_on();   /* open_screen() unlocked the navigation */
 }
 
 static uint8_t step(uint8_t key)

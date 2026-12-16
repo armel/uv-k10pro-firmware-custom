@@ -19,7 +19,8 @@ enum {
     APRS_SCREEN_RX = 0u,
     APRS_SCREEN_MSG,
     APRS_SCREEN_TX,
-    APRS_SCREEN_EDIT,
+    APRS_SCREEN_EDIT,        /* modal: BAND from RX, MSG or TX */
+    APRS_SCREEN_DIGI,        /* modal: V/M from RX, MSG or TX */
     APRS_SCREEN_COUNT
 };
 
@@ -31,6 +32,8 @@ enum {
     APRS_LEAF_TX,
     APRS_LEAF_TRANSPORT,
     APRS_LEAF_EDIT,
+    APRS_LEAF_EDIT_RENDER,
+    APRS_LEAF_DIGI,
     APRS_LEAF_COUNT
 };
 
@@ -41,7 +44,9 @@ enum {
     APRS_ACT_RX,
     APRS_ACT_MSG,
     APRS_ACT_TX,
-    APRS_ACT_SEND_MSG
+    APRS_ACT_SEND_MSG,
+    APRS_ACT_EDIT_REDRAW,
+    APRS_ACT_DIGI_SEND       /* send the digipeater's queued frame as it is */
 };
 
 enum {
@@ -59,6 +64,23 @@ enum {
 
 #define APRS_BIG_FRAME_MAX 160u
 #define APRS_LEAF_STATE_MAX 48u
+#define APRS_DIGI_FRAME_MAX 255u   /* aprs.tx_len is a byte */
+#define APRS_DIGI_DUPES     8u
+
+/* Digipeater state. It lives in the page union, not in the 48-byte leaf
+ * slot: it must survive the transport bank, loaded to send the queued frame
+ * (the modem uses that slot). The frame opens the union, like tx.frame. */
+typedef struct {
+    uint8_t frame[APRS_DIGI_FRAME_MAX];
+    uint8_t state;
+    uint32_t hash[APRS_DIGI_DUPES], heard[APRS_DIGI_DUPES];
+    uint32_t pending_at, free_at, slot;
+    uint16_t hold_ms, seen, rx, digi, dupes, drops;
+    int16_t rssi;
+    uint8_t own[7];
+    char call[9];
+    uint8_t mode, previous, refresh, busy_for, dupe_next;
+} aprs_digi_t;
 
 typedef union {
     struct {
@@ -75,6 +97,7 @@ typedef union {
         uint8_t backup[APRS_PROFILE_LEN];
         char custom[APRS_COMMENT_MAX];
     } edit;
+    aprs_digi_t digi;
 } aprs_page_workspace_t;
 
 typedef struct {
@@ -111,6 +134,9 @@ _Static_assert(sizeof(aprs_message_draft_t) == 80u &&
                sizeof(aprs_leaf_state_t) == APRS_LEAF_STATE_MAX &&
                sizeof(aprs_workspace_t) == 572u,
                "APRS big app workspace grew unexpectedly");
+_Static_assert(offsetof(aprs_page_workspace_t, tx.frame) == 0u &&
+               offsetof(aprs_page_workspace_t, digi.frame) == 0u,
+               "the modem sends the frame that opens the page union");
 
 extern aprs_leaf_state_t aprs_leaf_state;
 #define APRS_LEAF_STATE(type) \
@@ -149,15 +175,21 @@ extern struct aprs_root {
     uint8_t tx_view;
     uint8_t tx_symbol;
     uint8_t build_kind;
+    uint8_t tx_overlay;      /* actual table overlay used by the built beacon */
     uint16_t tx_sent;
 } aprs;
 
 void *memcpy(void *dst, const void *src, size_t n);
 void *memset(void *dst, int value, size_t n);
-char *aprs_puts(char *out, const char *text);
 char *aprs_puti(char *out, int32_t value);
-void aprs_draw_symbol(uint8_t symbol, uint8_t x, uint8_t page, uint8_t shift);
-void aprs_overlay_bottom(const uint8_t *top, uint8_t *bottom);
+char *aprs_put(char *out, const char *text);
+void aprs_page_begin(char *ui, uint16_t offset, uint16_t length, uint8_t title_end);
+void aprs_rx_leave(void);
+/* Bit 7 selects Edit's placement; bits 0..6 carry an optional ASCII overlay. */
+#define APRS_SYMBOL_EDIT_FLAG 0x80u
+void aprs_draw_symbol(uint8_t symbol, uint8_t overlay_place);
+/* Sends aprs.tx_len bytes from the start of the page union: tx.frame, or
+ * digi.frame. Counts a send in aprs.tx_sent. */
 bool aprs_modem_send(void);
 
 #endif

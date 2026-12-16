@@ -153,7 +153,7 @@ static void still_key(spectrum_state_t *s, uint8_t key)
         reset_input(s); enter(s, SP_VIEW_INPUT); return;
     }
     if (key == APP_KEY_UP || key == APP_KEY_DOWN) {
-        const int8_t dir = key == APP_KEY_DOWN ? 1 : -1;
+        const int8_t dir = s->A->nav_dir(key);   /* honours the SetNav setting */
         if (s->menu) { gain_change(s, dir); return; }
         static const uint8_t tune[] = { 100u, 50u, 10u, 10u, 10u };
         const uint32_t d = tune[s->settings.modulation < 5u ? s->settings.modulation : 0u];

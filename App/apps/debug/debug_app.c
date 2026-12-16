@@ -17,13 +17,11 @@
 #define TEXT_BUF      24u
 #define NAME_SHORT    10u           /* a name beside a capsule    */
 
-/* Slot geometry and blob header (App/apps/app_overlay.h), for the app names. */
-#define APP_REGION_BASE     0x002EC000u
-#define APP_SLOT_STRIDE     0x00002000u
-#define APP_BIG_SLOT_FIRST  128u
-#define APP_BIG_SLOT_STRIDE 0x00004000u
-#define APP_BIG_REGION_TOP  0x00160000u
-#define APP_SLOT_COUNT      160u
+/* App pool geometry and blob header (App/apps/app_overlay.h), for the app
+ * names: slot n is the app whose header is page n of the pool. */
+#define APP_POOL_LOW_BASE   0x002EC000u
+#define APP_SECTOR_SIZE     0x00001000u
+#define APP_SLOT_COUNT      192u
 #define APP_MAGIC           0x31504146u
 #define APP_HDR_NAME_OFF    20u     /* offsetof(app_header_t, name) */
 
@@ -141,10 +139,7 @@ static void clear_probe(void)
 static void slot_name(uint8_t slot, char *out)    /* out: TEXT_BUF bytes */
 {
     if (slot < APP_SLOT_COUNT) {
-        const uint32_t base = slot < APP_BIG_SLOT_FIRST
-            ? APP_REGION_BASE + (uint32_t)slot * APP_SLOT_STRIDE
-            : APP_BIG_REGION_TOP -
-              (uint32_t)(slot - APP_BIG_SLOT_FIRST + 1u) * APP_BIG_SLOT_STRIDE;
+        const uint32_t base = APP_POOL_LOW_BASE + (uint32_t)slot * APP_SECTOR_SIZE;
         uint32_t magic = 0u;
         A->sys_storage_read(base, &magic, sizeof(magic));
         if (magic == APP_MAGIC) {

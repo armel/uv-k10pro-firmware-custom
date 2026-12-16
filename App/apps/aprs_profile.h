@@ -38,11 +38,21 @@
 #define APRS_PROFILE_COMMENT_LEN  4u
 #define APRS_PROFILE_ROUTE        5u  /* path in bits 5:4, SSID in bits 3:0 */
 #define APRS_PROFILE_SYMBOL       6u
-#define APRS_PROFILE_HEMI         7u
+#define APRS_PROFILE_HEMI         7u  /* low 2 bits: S/W; high 6: symbol overlay */
 #define APRS_PROFILE_POS          8u
 #define APRS_PROFILE_COMMENT      21u
 #define APRS_PROFILE_CALL_LEN     110u
 #define APRS_PROFILE_CALL         111u
+
+/* Optional APRS symbol-table overlay packed into APRS_PROFILE_HEMI without
+ * changing the persistent profile layout. Zero means none, 1..10 are 0..9,
+ * and 11..36 are A..Z. Existing profiles only used the two hemisphere bits. */
+#define APRS_HEMI_MASK             0x03u
+#define APRS_OVERLAY_SHIFT         2u
+#define APRS_OVERLAY_MAX           36u
+#define APRS_OVERLAY_CHAR(value) \
+    ((char)((value) <= 10u ? ('0' + (value) - 1u) : \
+                             ('A' + (value) - 11u)))
 
 /* APRS overlay hand-off protocol.  TX asks the editor to return after saving;
  * the profile itself stays in the configuration proxy, not in the mailbox. */

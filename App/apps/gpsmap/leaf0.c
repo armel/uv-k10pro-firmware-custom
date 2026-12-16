@@ -184,6 +184,10 @@ static void status(void)
     char zoom_text[7];
     char digits[5];
     uint16_t zoom = levels[level].meters_per_pixel;
+    /* 1000 m/px (MAX_METERS_PER_PIXEL) reads 1km: at most 4 characters, so
+     * the zoom capsule ends before the B/C/A capsules at x = 54. */
+    const bool km = zoom >= 1000u;
+    if (km) zoom = (uint16_t)(uint32_t)A->uidivmod(zoom, 1000u);
     uint8_t digit_count = 0u;
     do {
         const uint64_t qr = A->uidivmod(zoom, 10u);
@@ -192,15 +196,19 @@ static void status(void)
     } while (zoom);
     for (uint8_t index = 0u; index < digit_count; index++)
         zoom_text[index] = digits[digit_count - 1u - index];
-    zoom_text[digit_count] = 'm';
-    zoom_text[digit_count + 1u] = 0;
+    uint8_t zoom_len = digit_count;
+    if (km) zoom_text[zoom_len++] = 'k';
+    zoom_text[zoom_len++] = 'm';
+    zoom_text[zoom_len] = 0;
 
-    for (uint8_t x = 0u; x <= 26u; x++) A->status_line[x] = 0u;
-    const uint8_t zoom_end = (uint8_t)(34u + (digit_count + 1u) * 4u);
-    for (uint8_t x = 32u; x <= zoom_end; x++) A->status_line[x] = 0u;
+    /* "GPS MAP" (7 tiny characters) ends at x = 30; the zoom capsule after a
+     * 3-pixel gap. */
+    for (uint8_t x = 0u; x <= 30u; x++) A->status_line[x] = 0u;
+    const uint8_t zoom_end = (uint8_t)(36u + zoom_len * 4u);
+    for (uint8_t x = 34u; x <= zoom_end; x++) A->status_line[x] = 0u;
     A->asset_read(T_TITLE, text, T_TITLE_LEN);
-    A->print_inverse(text, 2u, 0u, true, true, 26u);
-    A->print_inverse(zoom_text, 34u, 0u, true, true, zoom_end);
+    A->print_inverse(text, 2u, 0u, true, true, 30u);
+    A->print_inverse(zoom_text, 36u, 0u, true, true, zoom_end);
     /* Capsules are composited last. Clear every footprint even when B is off,
      * so map pixels can never leak through or erase B/C/A. */
     for (uint8_t x = 54u; x <= 82u; x++) A->status_line[x] = 0u;

@@ -173,10 +173,11 @@ msg_ui, msg = block([("TITLE", "APRS MSG")])
 # MSG draws one of seven states, or one of the two field hints.  Keep the
 # strings compact, but precede them with (offset, length) byte pairs.  The leaf
 # can then select and size the capsule with one indexed lookup instead of a
-# chain of string-address comparisons plus a strlen loop.
+# chain of string-address comparisons plus a strlen loop. The hints name UP
+# and DOWN, which select the fields: V/M opens the digipeater.
 MSG_BOTTOM_LABELS = (
     "WAIT ACK", "ACK", "NO ACK", "NOT SENT", "NO CALL", "BAD DEST", "EMPTY",
-    "V/M TEXT M SEND", "V/M TO M SEND",
+    "DOWN TEXT M SEND", "UP TO M SEND",
 )
 msg["BOTTOM"] = len(msg_ui)
 bottom_info = bytearray()
@@ -190,6 +191,17 @@ msg_ui += bottom_info + bottom_text
 if len(msg_ui) >= 256:
     raise ValueError("APRS message UI no longer fits byte offsets")
 
+# The digipeater page: its states, then its counters' labels (the label sets
+# where the bold count starts, as in the former APRS DIGI app).
+digi_ui, digi = block([
+    ("TITLE", "APRS DIGI"), ("WAIT", "WAIT"), ("HOLD", "HOLD"), ("TX", "TX"),
+    ("DENIED", "DENIED"), ("NOCALL", "NO CALL"),
+    ("RX", "RX  "), ("DIGI", "DIGI "), ("DUPE", "DUP "), ("DROP", "DROP "),
+    ("DBM", "dBm"),
+])
+if len(digi_ui) >= 256:
+    raise ValueError("APRS digipeater UI no longer fits byte offsets")
+
 a = Assets("APRS")
 a.prefix("CFG_PROXY", proxy)
 a.prefix("STORE", store)
@@ -202,6 +214,7 @@ a.raw("EDIT_KEYMAP", b"".join(s.encode("ascii").ljust(6, b"\0")
                                for s in (" ", ".,?!-", "ABC", "DEF", "GHI",
                                          "JKL", "MNO", "PQRS", "TUV", "WXYZ")))
 a.raw("MSG_UI", msg_ui)
+a.raw("DIGI_UI", digi_ui)
 a.raw("RX_ICONS", bytes((
     0x1C, 0x1C, 0x3E, 0x7F, 0x00, 0x22, 0x1C, 0x41, 0x22, 0x1C,
     0x04, 0x06, 0x07, 0x06, 0x04,
@@ -226,6 +239,7 @@ for name, value in rx.items(): a.const("RX_T_" + name, value)
 for name, value in tx.items(): a.const("TX_T_" + name, value)
 for name, value in edit.items(): a.const("EDIT_T_" + name, value)
 for name, value in msg.items(): a.const("MSG_T_" + name, value)
+for name, value in digi.items(): a.const("DIGI_T_" + name, value)
 a.const("RX_T_MSG_STRIDE", 11)
 a.const("EDIT_T_MENU_STRIDE", 12)
 a.const("EDIT_T_PATHS_STRIDE", 16)

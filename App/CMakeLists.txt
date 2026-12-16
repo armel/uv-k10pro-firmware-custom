@@ -99,10 +99,6 @@ endif()
 enable_feature(ENABLE_FEAT_K10_GPS
     app/gps.c
 )
-# Raw NMEA stream view on the GPS screen (MENU), for bring-up only. Disabled by
-# default: it was the aid used to verify the 48 MHz clock (showed P <PCLK>/BRR),
-# which is now fixed and confirmed. Uncomment the line below to bring it back.
-# enable_feature(ENABLE_FEAT_K10_GPS_DEBUG)
 if(ENABLE_FEAT_K10_GPS AND ENABLE_UART)
     message(FATAL_ERROR "ENABLE_FEAT_K10_GPS uses USART1 (PA9/PA10), the port of ENABLE_UART: disable ENABLE_UART.")
 endif()

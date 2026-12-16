@@ -100,6 +100,15 @@ static edit_state_t g;
 #endif
 #undef EDIT_STATE_ALIAS
 
+/* The unified APRS app builds this source twice: leaf4 owns input/state and
+ * leaf5 owns rendering.  The legacy standalone editor still builds both. */
+#if !defined(APRS_BIG_APP) || defined(APRS_EDIT_RENDER_LEAF)
+#define APRS_EDIT_HAS_RENDER 1
+#endif
+#if !defined(APRS_BIG_APP) || !defined(APRS_EDIT_RENDER_LEAF)
+#define APRS_EDIT_HAS_INPUT 1
+#endif
+
 #ifndef APRS_BIG_APP
 void *memcpy(void *dst, const void *src, size_t n)
 {
@@ -116,6 +125,7 @@ void *memset(void *dst, int value, size_t n)
 }
 #endif
 
+#ifdef APRS_EDIT_HAS_RENDER
 /* The resident formatter (API level 3). One local stub keeps every call a
  * plain bl: the service lies past the ldr immediate range of the table. */
 #ifdef APRS_BIG_APP
@@ -134,8 +144,10 @@ static char *put_ratio(char *out, uint8_t value, uint8_t total)
     out = put_u8(out, value); *out++ = '/';
     return put_u8(out, total);
 }
+#endif
 
 /* v moved one step in direction d within 0..n-1, wrapping at both ends. */
+#ifdef APRS_EDIT_HAS_INPUT
 static uint8_t step(uint8_t v, int8_t d, uint8_t n)
 {
     if (d > 0) return (uint8_t)(v + 1u < n ? v + 1u : 0u);
@@ -156,13 +168,17 @@ static void select_text(void)
     g.text = (char *)g.profile + (call ? APRS_PROFILE_CALL : APRS_PROFILE_COMMENT);
     g.len = g.profile[call ? APRS_PROFILE_CALL_LEN : APRS_PROFILE_COMMENT_LEN];
 }
+#endif
 
 /* While a multi-tap character is pending the cursor stays on it. */
+#ifdef APRS_EDIT_HAS_RENDER
 static uint8_t text_cursor(void)
 {
     return g.pending ? g.pending_pos : g.cursor;
 }
+#endif
 
+#ifdef APRS_EDIT_HAS_INPUT
 static bool position_ok(void)
 {
     const uint8_t *d = g.profile + APRS_PROFILE_POS;
@@ -176,8 +192,10 @@ static bool position_ok(void)
     if (lon == 180u && (lon_min | d[11] | d[12])) return false;
     return true;
 }
+#endif
 
 /* A string centred in the right pane. */
+#ifdef APRS_EDIT_HAS_RENDER
 static void pane(const char *s, uint8_t line, bool bold)
 {
     (bold ? g.A->print_bold : g.A->print_normal)(s, PANE_X, 127u, line);
@@ -197,11 +215,13 @@ static void draw_ratio(uint8_t value, uint8_t total, uint8_t x)
     g.A->print_inverse(text, x, 6u, false, true, (uint8_t)(x + 20u));
 }
 
-static void draw_symbol(uint8_t symbol, uint8_t x)
+static void draw_symbol(uint8_t symbol, uint8_t x, uint8_t overlay)
 {
 #ifdef APRS_BIG_APP
-    aprs_draw_symbol(symbol, x, 2u, 4u);
+    (void)x;
+    aprs_draw_symbol(symbol, (uint8_t)(overlay | APRS_SYMBOL_EDIT_FLAG));
 #else
+    (void)overlay;
     const uint16_t offset = (uint16_t)(SYM_BITMAPS + (uint16_t)symbol * SYM_BYTES);
     for (uint8_t page = 0u; page < 3u; page++)
         g.A->asset_read((uint16_t)(offset + page * SYM_W),
@@ -213,9 +233,19 @@ static void draw_menu(const char *assets)
 {
     char count[6];
     const char *menu = assets + T_MENU;
+#ifdef APRS_EDIT_RENDER_LEAF
+    const uint8_t previous = g.item ? (uint8_t)(g.item - 1u) : MENU_COUNT - 1u;
+    const uint8_t next = g.item + 1u < MENU_COUNT ? (uint8_t)(g.item + 1u) : 0u;
+    g.A->print_normal(menu + previous * T_MENU_STRIDE, 0u, 0u, 1u);
+#else
     g.A->print_normal(menu + step(g.item, -1, MENU_COUNT) * T_MENU_STRIDE, 0u, 0u, 1u);
+#endif
     g.A->print_string(menu + g.item * T_MENU_STRIDE, 0u, 0u, 2u, 8u);
+#ifdef APRS_EDIT_RENDER_LEAF
+    g.A->print_normal(menu + next * T_MENU_STRIDE, 0u, 0u, 4u);
+#else
     g.A->print_normal(menu + step(g.item, 1, MENU_COUNT) * T_MENU_STRIDE, 0u, 0u, 4u);
+#endif
     *put_ratio(count, (uint8_t)(g.item + 1u), MENU_COUNT) = '\0';
     g.A->print_normal(count, 6u, 0u, 6u);
     g.A->draw_line(g.A->fb, INDEX_SEP_X, 0, INDEX_SEP_X, 55, true);
@@ -318,6 +348,9 @@ static void draw_field(const char *assets)
              * down in its pages by gen_assets.py: y = 20-39); the editor
              * adds the position in the table as a capsule on line 6 */
             const uint8_t symbol = p[APRS_PROFILE_SYMBOL];
+#ifdef APRS_BIG_APP
+            const uint8_t overlay = (uint8_t)(p[APRS_PROFILE_HEMI] >> APRS_OVERLAY_SHIFT);
+#endif
             if (edit) draw_ratio((uint8_t)(symbol + 1u), SYM_COUNT, RATIO_RIGHT_X);
 #ifdef APRS_BIG_APP
             g.A->asset_read((uint16_t)(SYM_CODES + symbol * 2u), out, 2u);
@@ -326,7 +359,17 @@ static void draw_field(const char *assets)
             *out++ = assets[SYM_CODES + symbol * 2u];
             *out++ = assets[SYM_CODES + symbol * 2u + 1u];
 #endif
-            draw_symbol(symbol, PANE_SYM_X);
+#ifdef APRS_BIG_APP
+            g.cycle = out[-2] == '\\';
+            uint8_t rendered_overlay = 0u;
+            if (g.cycle && overlay) {
+                out[-2] = APRS_OVERLAY_CHAR(overlay);
+                rendered_overlay = (uint8_t)out[-2];
+            }
+#else
+            const uint8_t rendered_overlay = 0u;
+#endif
+            draw_symbol(symbol, PANE_SYM_X, rendered_overlay);
             line = 1u;
         }
         *out = '\0';
@@ -334,7 +377,7 @@ static void draw_field(const char *assets)
     }
     if (!edit) return;
     if (g.bad) hint(assets + T_INVALID, 48u);
-    if (is_text())                           /* ABC / abc / 123 */
+    if (g.item == ITEM_CALL || g.item == ITEM_COMMENT) /* ABC / abc / 123 */
         g.A->print_inverse(assets + T_MODE_UP + g.mode * 4u, MODE_CAPS_X, 6u, false, true,
                            MODE_CAPS_X + 12u);
 }
@@ -354,14 +397,14 @@ static void draw(void)
     char assets[UI_SIZE] __attribute__((aligned(4)));
     const app_api_t *A = g.A;
 #ifdef APRS_BIG_APP
-    A->asset_read(EDIT_UI, assets, UI_SIZE);
+    aprs_page_begin(assets, EDIT_UI, UI_SIZE, (uint8_t)(2u + T_TITLE_CHARS * 4u));
 #else
     A->asset_read(0u, assets, UI_SIZE);
-#endif
     A->display_clear(); A->status_clear();
     A->print_inverse(assets + T_TITLE, 2u, 0u, true, true,
                      (uint8_t)(2u + T_TITLE_CHARS * 4u));
     A->draw_battery();
+#endif
     if (g.missing) {
         A->print_bold(assets + T_MISSING1, 0u, 127u, 2u);     /* full width: no menu here */
         A->print_normal(assets + T_MISSING2, 0u, 127u, 3u);
@@ -370,12 +413,17 @@ static void draw(void)
     else if (g.screen == SCREEN_PRESET) draw_presets(assets);
 #endif
     else {
+#ifndef APRS_EDIT_RENDER_LEAF
         if (g.screen == SCREEN_INDEX) select_text();
+#endif
         draw_field(assets);
     }
     A->blit_status(); A->blit_full();
 }
 
+#endif /* APRS_EDIT_HAS_RENDER */
+
+#ifdef APRS_EDIT_HAS_INPUT
 static void commit_pending(void)
 {
     g.pending = false; g.pending_key = APP_KEY_INVALID; g.cycle = 0u; g.pending_ticks = 0u;
@@ -487,7 +535,12 @@ static void index_key(uint8_t key)
         if (g.return_to_tx) g.A->handoff(APRS_TX_APP_NAME, NULL, 0u);
         g.running = false;
 #endif
-    } else g.item = step(g.item, g.A->nav_dir(key), MENU_COUNT);
+    } else {
+        g.item = step(g.item, g.A->nav_dir(key), MENU_COUNT);
+#ifdef APRS_BIG_APP
+        select_text();
+#endif
+    }
 }
 
 static void text_key(uint8_t key)
@@ -524,8 +577,25 @@ static void value_key(uint8_t key)
         p[APRS_PROFILE_ROUTE] = (uint8_t)((step((uint8_t)(route >> 4), d, PATH_MAX + 1u) << 4) |
                                           (route & 15u));
     } else if (g.item == ITEM_SYMBOL) {
+#ifdef APRS_BIG_APP
+        if (key == APP_KEY_STAR) {
+            if (g.cycle) {
+                uint8_t packed = (uint8_t)(p[APRS_PROFILE_HEMI] +
+                                            (1u << APRS_OVERLAY_SHIFT));
+                if (packed > (APRS_OVERLAY_MAX << APRS_OVERLAY_SHIFT | APRS_HEMI_MASK))
+                    packed &= APRS_HEMI_MASK;
+                p[APRS_PROFILE_HEMI] = packed;
+            }
+        } else if (key == APP_KEY_F) {
+            p[APRS_PROFILE_HEMI] &= APRS_HEMI_MASK;
+        } else {
+            p[APRS_PROFILE_SYMBOL] = number ? (uint8_t)(key * SYM_JUMP)
+                                            : step(p[APRS_PROFILE_SYMBOL], d, SYM_COUNT);
+        }
+#else
         p[APRS_PROFILE_SYMBOL] = number ? (uint8_t)(key * SYM_JUMP)
                                         : step(p[APRS_PROFILE_SYMBOL], d, SYM_COUNT);
+#endif
     } else {
         const bool lat = g.item == ITEM_LAT;
         const uint8_t first = lat ? 0u : LAT_DIGITS;
@@ -632,11 +702,13 @@ static void edit_enter(uint8_t held_key, bool resume)
                 g.profile[APRS_PROFILE_CALL_LEN] > APRS_CALL_MAX ||
                 (g.profile[APRS_PROFILE_ROUTE] >> 4) > PATH_MAX ||
                 g.profile[APRS_PROFILE_SYMBOL] >= SYM_COUNT ||
-                g.profile[APRS_PROFILE_HEMI] > 3u || !position_ok();
+                (g.profile[APRS_PROFILE_HEMI] >> APRS_OVERLAY_SHIFT) > APRS_OVERLAY_MAX ||
+                !position_ok();
     for (uint8_t i = 0u; !g.missing && i < g.profile[APRS_PROFILE_CALL_LEN]; i++) {
         const uint8_t c = g.profile[APRS_PROFILE_CALL + i];
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) g.missing = true;
     }
+    select_text();
     g.A->backlight_on();
     aprs.nav_locked = false;
 }
@@ -644,7 +716,6 @@ static void edit_enter(uint8_t held_key, bool resume)
 static uint8_t edit_step(uint8_t key)
 {
     const app_api_t *A = g.A;
-    if (g.dirty) { g.dirty = false; draw(); }
     if (key == APP_KEY_SAVER || key == APP_KEY_WAKE) {
         g.held_key = APP_KEY_INVALID; g.held_ticks = 0u; g.long_fired = false; g.dirty = true;
     } else if (key == APP_KEY_INVALID) {
@@ -662,7 +733,7 @@ static uint8_t edit_step(uint8_t key)
     if (g.pending && ++g.pending_ticks >= COMMIT_TICKS) { commit_pending(); g.dirty = true; }
     A->battery_sample(); A->backlight_update();
     aprs.nav_locked = g.screen != SCREEN_INDEX;
-    if (g.running) return APRS_ACT_NONE;
+    if (g.running) return g.dirty ? APRS_ACT_EDIT_REDRAW : APRS_ACT_NONE;
     if (aprs.return_screen == APRS_SCREEN_RX) return APRS_ACT_RX;
     if (aprs.return_screen == APRS_SCREEN_TX) return APRS_ACT_TX;
     if (aprs.return_screen == APRS_SCREEN_MSG) return APRS_ACT_MSG;
@@ -679,3 +750,21 @@ const aprs_leaf_ops_t aprs_edit_ops APRS_LEAF_OPS = {
     .enter = edit_enter, .step = edit_step, .leave = edit_leave, .service = NULL
 };
 #endif
+
+#endif /* APRS_EDIT_HAS_INPUT */
+
+#ifdef APRS_EDIT_RENDER_LEAF
+static bool edit_render(void)
+{
+    g.dirty=false;
+    draw();
+    return true;
+}
+
+const aprs_leaf_ops_t aprs_edit_render_ops APRS_LEAF_OPS = {
+    .enter=NULL,.step=NULL,.leave=NULL,.service=edit_render
+};
+#endif
+
+#undef APRS_EDIT_HAS_INPUT
+#undef APRS_EDIT_HAS_RENDER

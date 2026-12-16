@@ -8,10 +8,11 @@ a = Assets("FLASHMAP")
 a.text("T_TITLE", "FLASH MAP")
 a.table("T_ZONE", [
     "CONFIG 0", "STOCK DATA", "CALIBRATION", "STOCK APRS", "STOCK FONTS",
-    "EMPTY (STOCK)", "CAL STAGING", "EMPTY (STOCK)", "APRS LOG",
-    "GPS MAP", "BOOT LOGO", "RX/TX LOG", "ALIGNMENT",
+    "EMPTY (STOCK)", "CAL STAGING", "RESERVE", "APRS LOG",
+    "POOL 256-383", "GPS MAP", "BOOT LOGO", "RX/TX LOG", "FREE SECTOR",
     "CONFIG 1", "CONFIG 2", "CONFIG 3", "CONFIG 4",
     "STATE A", "STATE B",
+    "POOL 192-255",
     "FW0 ASSETS", "FW1 ASSETS", "FW2 ASSETS", "FW3 ASSETS", "FW4 ASSETS",
     "SECURITY 1", "SECURITY 2", "SECURITY 3",
 ])
@@ -23,19 +24,21 @@ a.table("T_DESC", [
     "Factory display fonts",
     "Blank stock reserve",
     "Calibration restore staging",
-    "Blank stock reserve",
+    "Blank reserve, grows the pool",
     "Resident APRS log, 2 sectors",
+    "App pages, numbered downward",
     "10/20/50/100/250 m, 640 KiB",
     "128 x 64 startup bitmap",
     "RX/TX log, 1024 records",
-    "Free alignment sector",
+    "Free sector",
     "Multiboot slot, 128 KB",
     "Private channels + settings",
-    "Overlay app slot",
+    "Free, or another app's page",
     "Firmware fonts + UI data",
+    "App pages: code, assets, logs",
     "Blank, all bytes FF",
 ])
-a.table("T_HEADER_STATE", ["EMPTY", "BAD HEADER", "UNNAMED"])
+a.table("T_HEADER_STATE", ["EMPTY", "NO HEADER", "UNNAMED"])
 a.table("T_TYPE", ["CONF", "CAL", "STOCK", "LOGO", "FREE", "LOG", "FW", "MB",
                    "APP", "ASSET", "LIVE", "SEC", "LOCK"])
 
