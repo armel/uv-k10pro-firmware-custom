@@ -2,25 +2,20 @@
  * Derived in part from F4WAT's si4732test and Armel F4HWN's UV-K10 paged
  * overlay framework. Licensed under the Apache License, Version 2.0 (Apache-2.0).
  *
- * HF: a continuous FM / AM receiver on the Si4732 alone (never the BK1080),
- * covering the whole range the chip tunes: FM 64.00 - 108.00 MHz and AM
- * 150 - 26100 kHz in one block (no broadcast sub-bands, no gaps). The tuning
- * and seek step is user-selectable: 1 / 5 / 10 / 25 / 50 / 100 kHz (scaled to
- * the Si4732 FM 10 kHz grain in FM). MENU toggles AM/FM, UP/DOWN tunes by the
- * step, F cycles the step, * types a frequency, SIDE1/SIDE2 seek, EXIT/PTT
- * quit. The last AM and FM frequency, the mode and the step are remembered.
+ * HF: a continuous MW / SW receiver on the Si4732 alone (never the BK1080),
+ * covering the whole AM range the chip tunes, 150 - 26100 kHz in one block (no
+ * broadcast sub-bands, no gaps), with AM envelope and USB / LSB / CW via the
+ * SSB patch. The tuning and seek step is user-selectable: 1 / 5 / 10 / 25 / 50 /
+ * 100 kHz in AM, and 10 Hz .. 5 kHz (BFO + VFO carry) in SSB/CW. MENU cycles
+ * AM -> USB -> LSB -> CW, UP/DOWN tunes by the step, F cycles the step, * types
+ * a frequency, SIDE1/SIDE2 seek, EXIT/PTT quit. The frequency, mode and step are
+ * remembered. (FM was removed: this is not a broadcast app.)
  *
  * Paged form: this file is the resident root (bit-bang I2C driver, receiver
- * engine, key loop, shared state). The screen, the RDS poll and the seek live
- * in leaf_ui.c, swapped into the overlay window. Behaviour is identical to the
- * former single-blob HF; the split only makes room for later leaves (SSB,
- * memories, bands) without growing the resident root past the 4 KiB overlay.
- *
- * FM via the Si4732 is only possible because its FMI pin (pin 6), left unwired
- * by Quansheng, was patched by hand to the BK1080 FMIN node (C248 / Q14
- * collector, the VHF RX preamp). So in FM this app also enables the BK4829 VHF
- * LNA (REG_33 bit 0x04, UHF bit 0x08 off); AM keeps its own antenna path.
- * In FM the Si4732 decodes RDS on its own: the RadioText is shown.
+ * engine, key loop, shared state). The screen lives in leaf_ui.c, the seek in
+ * leaf_seek.c and the CW decoder in leaf_cw.c, each swapped into the overlay
+ * window. The split makes room for later leaves (memories, bands) without
+ * growing the resident root past the 4 KiB overlay.
  */
 #include "hf_app.h"
 #include "patch_map.h"   /* generated: patch split (asset + data leaves) + cmd_0x15 */
@@ -30,30 +25,24 @@ void *memcpy(void *p,const void *q,size_t n){uint8_t *d=p;const uint8_t *s=q;whi
 
 /* ---- shared state, resident (declared extern in hf_app.h) ---- */
 const app_api_t *A;
-uint8_t band;                         /* 0 = FM, 1 = AM family (AM/USB/LSB) */
-uint8_t ssb;                          /* 0 = AM, 1 = USB, 2 = LSB (only when band == 1) */
-uint16_t freq;                        /* FM: 10 kHz units; AM: kHz */
+uint8_t ssb;                          /* 0 = AM, 1 = USB, 2 = LSB, 3 = CW */
+uint16_t freq;                        /* tuned frequency in kHz */
 uint8_t stepIdx;                      /* step index 0..5 -> stepKHz[] */
 uint8_t entry;                        /* direct-entry mode: 0 off, 1 typing a kHz value */
 uint32_t ekhz;                        /* accumulated kHz value during direct entry */
 uint8_t err;                          /* 0 ok, 1 no ACK, 2 CTS timeout, 3 wrong part */
 uint8_t st;                           /* last status byte */
-char rt[65];                          /* RDS RadioText (FM, group 2A, up to 64 chars) */
-uint8_t rtAB=0xff;                    /* RadioText A/B flag; a toggle means a new message -> clear */
 const uint8_t stepKHz[6]={1u,5u,10u,25u,50u,100u};
+int16_t bfo;                          /* SSB/CW fine-tune offset in Hz (0 in AM); carried into freq at +/-1 kHz */
+const uint16_t stepHz[6]={10u,50u,100u,500u,1000u,5000u}; /* SSB/CW tuning steps in Hz (BFO + VFO carry) */
 
 /* ---- root-only state ---- */
-static uint8_t gpo2;                  /* Si4732 GPO2 level */
-static uint16_t amFreq=9500,fmFreq=10000; /* per-band last tuned (AM kHz, FM 10 kHz units) */
+static uint16_t amFreq=9500;          /* last tuned frequency in kHz (restored at launch) */
 static uint16_t r33save;              /* BK4829 REG_33 saved on entry (VHF/UHF LNA state) */
 
-/* Tuning / seek step, chosen in kHz. In AM it is applied as-is (kHz grain). The
- * Si4732 FM tuner has a 10 kHz grain, so in FM the value is rounded to the
- * nearest 10 kHz (minimum 10). The display always shows the applied step. */
-uint16_t stepNative(void){            /* native units: AM kHz, FM 10 kHz units (>=1) */
- if(band) return stepKHz[stepIdx];
- uint16_t u=(uint16_t)((stepKHz[stepIdx]+5u)/10u); return u?u:1u;
-}
+/* Tuning / seek step, chosen in kHz and applied as-is (the Si4732 AM grain is
+ * 1 kHz). The display always shows the applied step. */
+uint16_t stepNative(void){return stepKHz[stepIdx];}
 
 __attribute__((noinline))uint64_t __aeabi_uidivmod(uint32_t n,uint32_t d){return A->uidivmod(n,d);}
 uint64_t __aeabi_uidiv(uint32_t n,uint32_t d)__attribute__((alias("__aeabi_uidivmod")));
@@ -110,15 +99,10 @@ bool cmd(const uint8_t *c,unsigned n,uint8_t *r,unsigned rn){
  return rn?rx(r,rn):true;
 }
 
-/* ---- BK4829 VHF RX preamp (REG_33 bits: VHF LNA 0x04, UHF LNA 0x08) ----
- * FM reaches the Si4732 FMI pin only through the hand-wire to the BK1080 FMIN
- * node, fed by Q14 (VHF preamp), powered only with the BK4829 VHF LNA on. */
-static void vhf_lna(bool on){
- uint16_t r=A->bk_read(0x33);
- if(on){r|=0x04u;r&=~0x08u;}       /* VHF LNA on, UHF LNA off */
- else   r&=~0x04u;                 /* VHF LNA off (AM) */
- A->bk_write(0x33,r);
-}
+/* Force the BK4829 VHF LNA (REG_33 bit 0x04) off so the BK4819 front end does
+ * not inject into the Si4732 AM/SSB antenna path. REG_33 is saved on entry and
+ * restored on exit. */
+static void vhf_lna_off(void){A->bk_write(0x33,(uint16_t)(A->bk_read(0x33)&~0x04u));}
 
 void prop(uint16_t p,uint16_t v){uint8_t c[]={0x12,0,p>>8,p&0xff,v>>8,v&0xff},r;cmd(c,6,&r,0);}
 
@@ -156,50 +140,54 @@ static bool stc(void){
  for(unsigned t=0;;t++){if(!cmd(gis,1,&r,1))return false;if(st&0x01)return true;if(t>=2000){err=2;return false;}A->delay_ms(2);}
 }
 
-void rtclr(void){for(int i=0;i<64;i++)rt[i]=' ';rt[64]=0;rtAB=0xff;}
-
 static void tune(void){
  uint8_t r[8];
- if(band){
-  uint8_t c[]={0x40,0x00,freq>>8,freq&0xff,0,freq>1799};  /* AM_TUNE_FREQ, ANTCAP forced on SW */
-  if(!cmd(c,6,r,0))return;
-  if(!stc())return;
-  uint8_t s[]={0x42,0x01};cmd(s,2,r,8);                    /* AM_TUNE_STATUS, INTACK clears STC */
- }else{
-  rtclr();
-  uint8_t c[]={0x20,0x00,freq>>8,freq&0xff,0x00};          /* FM_TUNE_FREQ, ANTCAP auto */
-  if(!cmd(c,5,r,0))return;
-  if(!stc())return;
-  uint8_t s[]={0x22,0x01};cmd(s,2,r,8);
- }
+ /* AM/SSB tune (SSB shares the 0x40 opcode). SSB sets ARG1 = FAST(bit0) | USBLSB<<6.
+  * pu2clr USBLSB is 2=USB,1=LSB. ssb: 1=USB, 2=LSB, 3=CW (USB-based); so LSB->1, USB/CW->2. AM: ARG1=0. */
+ uint8_t a1=ssb?(uint8_t)(0x01u|(((ssb==2)?1u:2u)<<6)):0x00u;
+ uint8_t c[]={0x40,a1,freq>>8,freq&0xff,0,freq>1799};      /* AM_TUNE_FREQ, ANTCAP forced on SW */
+ if(!cmd(c,6,r,0))return;
+ if(!stc())return;
+ uint8_t s[]={0x42,0x01};cmd(s,2,r,8);                     /* AM_TUNE_STATUS, INTACK clears STC */
+}
+
+/* SSB-family audio config (patch already loaded, no power-cycle): SSB_MODE
+ * (0x0101, value = raw[1]<<8 | raw[0]) + SSB_BFO (0x0100). USB/LSB: 3 kHz, no
+ * BFO. CW: 500 Hz + a BFO tone. Called after the patch streams and on any
+ * USB/LSB/CW switch. */
+/* Effective BFO sent to the chip = the CW tone offset (CW only) + the fine-tune
+ * offset, both in Hz. */
+static void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)));}
+
+static void ssbcfg(void){
+ prop(0x0101,(ssb==3)?0x9014u:0x9012u);  /* SSB_MODE: CW AUDIOBW=4 (500 Hz) / voice AUDIOBW=2 (3 kHz) */
+ setbfo();
 }
 
 static void power_up(void){
  GB(0x18)=SCL|SDA;sda_out(true);A->delay_ms(10);       /* bus idle high */
- /* ssb: PATCH(0x20)|XOSCEN(0x10)|FUNC AM-family(1) = 0x31; AM 0x11; FM 0x10 */
- uint8_t up[]={0x01,ssb?0x31:(band?0x11:0x10),0x05};   /* ARG2: analog audio out */
+ /* ssb: PATCH(0x20)|XOSCEN(0x10)|FUNC AM-family(1) = 0x31; plain AM = 0x11 */
+ uint8_t up[]={0x01,ssb?0x31:0x11,0x05};               /* ARG2: analog audio out */
  static const uint8_t rev[]={0x10};
  uint8_t r[9];
  if(!cmd(up,3,r,0))return;
  A->delay_ms(500);                                     /* 32.768 kHz crystal settling */
  if(ssb){
+  A->display_clear();                                  /* the patch load is slow (1105 I2C lines + settle): tell the user to wait */
+  A->print_bold("SSB INIT",0,127,2);
+  A->print_tiny("LOADING PATCH ...",2,40,false,true);
+  A->blit_full();
   hf_stream_patch();                                   /* load the SSB patch into chip RAM */
-  if(err)return;                                       /* TODO step 4: SSB_MODE 0x0100 + SSB_BFO 0x0101 */
+  if(err)return;
+  ssbcfg();                                            /* SSB_MODE + BFO for USB/LSB/CW (raw[0]=AUDIOBW|SBCUTFLT<<4, raw[1]=0x90: AVCEN+DSP_AFCDIS) */
  }else{
   if(!cmd(rev,1,r,9))return;
   if(r[1]!=0x20){err=3;return;}                        /* GET_REV PN must be 0x20 (Si4732) */
  }
  prop(0x4000,63);                                      /* RX_VOLUME = 63 */
- if(band){
-  prop(0x3302,0);                                      /* AM_SOFT_MUTE_MAX_ATTENUATION = 0 */
-  prop(0x3103,0x7800);                                 /* AM_AVC_MAX_GAIN */
-  gpo2=1;                                              /* AM amp fed by GPO2/AM_EN */
- }else{
-  prop(0x1100,1);                                      /* FM_DEEMPHASIS = 50 us (Europe) */
-  prop(0x1502,0xAA01);                                 /* FM_RDS_CONFIG: RDSEN=1 */
-  gpo2=0;
- }
- uint8_t gctl[]={0x80,0x04},gset[]={0x81,gpo2?0x04:0}; /* GPO2 as output, driven per band */
+ prop(0x3302,0);                                       /* AM_SOFT_MUTE_MAX_ATTENUATION = 0 */
+ prop(0x3103,0x7800);                                  /* AM_AVC_MAX_GAIN */
+ uint8_t gctl[]={0x80,0x04},gset[]={0x81,0x04};        /* GPO2 output, driven high: AM amp fed by GPO2/AM_EN */
  cmd(gctl,2,r,0);cmd(gset,2,r,0);
  tune();
  A->audio_path(true);
@@ -209,41 +197,34 @@ static void reband(void){
  static const uint8_t down[]={0x11};uint8_t r;
  cmd(down,1,&r,0);A->delay_ms(10);
  err=0;st=0;
- vhf_lna(band==0);
+ vhf_lna_off();
  power_up();
 }
 
 void clampf(int32_t f){
- if(band){
-  if(f<(int32_t)AM_LO)f=AM_LO;else if(f>(int32_t)AM_HI)f=AM_HI;  /* continuous, no gaps */
-  amFreq=freq=(uint16_t)f;
- }else{
-  if(f<(int32_t)FM_LO)f=FM_LO;else if(f>(int32_t)FM_HI)f=FM_HI;
-  fmFreq=freq=(uint16_t)f;
- }
+ if(f<(int32_t)AM_LO)f=AM_LO;else if(f>(int32_t)AM_HI)f=AM_HI;  /* continuous, no gaps */
+ amFreq=freq=(uint16_t)f;
 }
 
 __attribute__((section(".text.entry"),used))
 void app_main(const app_api_t *api){
  A=api;err=0;st=0;
- uint8_t c[6];A->cfg_load(c,6);                            /* c[0] = band | ssb<<1 */
- if(c[0]!=0xff){band=c[0]&1u;ssb=(uint8_t)((c[0]>>1)&3u);if(ssb>2||!band)ssb=0;
-  amFreq=c[1]|(c[2]<<8);fmFreq=c[3]|(c[4]<<8);if(c[5]<NSTEP)stepIdx=c[5];}
- if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;                /* default AM: 9.5 MHz (31 m) */
- if(fmFreq<FM_LO||fmFreq>FM_HI)fmFreq=10000;               /* default FM: 100.00 MHz */
- freq=band?amFreq:fmFreq;
- uint8_t sb=band,sq=ssb,ss=stepIdx;uint16_t sa=amFreq,sf=fmFreq;
+ uint8_t c[6];A->cfg_load(c,6);                            /* c[0]=ssb, c[1..2]=amFreq (kHz), c[3]=stepIdx */
+ if(c[0]!=0xff){ssb=(uint8_t)(c[0]&3u);amFreq=c[1]|(c[2]<<8);if(c[3]<NSTEP)stepIdx=c[3];}
+ if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;                /* default: 9.5 MHz (31 m) */
+ freq=amFreq;
+ uint8_t sq=ssb,ss=stepIdx;uint16_t sa=amFreq;
  A->backlight_on();A->battery_sample();
  A->display_clear();A->print_bold("HF INIT",0,127,3);A->blit_full();
  uint16_t r47=A->bk_read(0x47);A->set_af(APP_AF_MUTE);     /* mute the BK4829 AF while the Si4732 plays */
  r33save=A->bk_read(0x33);
- vhf_lna(band==0);
+ vhf_lna_off();
  power_up();
  A->leaf_load(LEAF_UI);hf_draw();
  uint8_t prev=A->get_key();uint32_t rep=A->ticks_ms()+300,last=A->ticks_ms();
  for(;;){
-  A->leaf_load(LEAF_UI);                                 /* keep the UI leaf resident (single leaf today) */
-  A->delay_ms(30);uint32_t now=A->ticks_ms();uint8_t k=A->get_key();
+  A->leaf_load(LEAF_UI);                                 /* UI leaf resident by default; seek/CW swap in on demand */
+  A->delay_ms(ssb==3?0u:30u);uint32_t now=A->ticks_ms();uint8_t k=A->get_key(); /* CW: no idle delay, the decoder's audio blocks pace the loop */
   if(k==APP_KEY_SAVER){prev=APP_KEY_INVALID;A->backlight_update();continue;}
   if(k==APP_KEY_WAKE){prev=APP_KEY_INVALID;hf_draw();continue;}
   bool fresh=k!=prev;prev=k;
@@ -251,10 +232,10 @@ void app_main(const app_api_t *api){
   if(entry){                                             /* ---- direct kHz entry ---- */
    if(fresh){
     if(k<=APP_KEY_9){if(ekhz<100000u)ekhz=ekhz*10u+k;hf_draw();}
-    else if(k==APP_KEY_STAR||k==APP_KEY_MENU){           /* validate: pick the band by range */
+    else if(k==APP_KEY_STAR||k==APP_KEY_MENU){           /* validate the typed kHz */
      entry=0;
-     if(ekhz>=64000u&&ekhz<=108000u){uint16_t nf=(uint16_t)((ekhz+5u)/10u);fmFreq=nf;if(band){band=0;ssb=0;freq=nf;reband();}else{freq=nf;tune();}}
-     else if(ekhz>=AM_LO&&ekhz<=AM_HI){amFreq=(uint16_t)ekhz;if(!band){band=1;freq=(uint16_t)ekhz;reband();}else{freq=(uint16_t)ekhz;tune();}}
+     if(ekhz>=AM_LO&&ekhz<=AM_HI){amFreq=freq=(uint16_t)ekhz;tune();} /* patch stays loaded; just retune */
+     bfo=0;if(ssb)setbfo();                               /* a typed frequency recenters the fine offset */
      hf_draw();
     }
     else if(k==APP_KEY_EXIT||k==APP_KEY_PTT){entry=0;hf_draw();}
@@ -266,23 +247,42 @@ void app_main(const app_api_t *api){
   if(fresh&&(k==APP_KEY_EXIT||k==APP_KEY_PTT))break;
   if(fresh&&k==APP_KEY_STAR){entry=1;ekhz=0;hf_draw();continue;}          /* '*' : direct kHz entry */
   if(fresh&&k==APP_KEY_F){stepIdx=(uint8_t)((stepIdx+1)%NSTEP);hf_draw();continue;} /* F : cycle the step */
-  if(fresh&&k==APP_KEY_SIDE1){err=0;hf_seek(1);hf_draw();continue;}          /* side 1 : seek up */
-  if(fresh&&k==APP_KEY_SIDE2){err=0;hf_seek(0);hf_draw();continue;}          /* side 2 : seek down */
-  if(fresh&&k==APP_KEY_MENU){                             /* cycle FM -> AM -> USB -> LSB -> FM */
-   if(!band){band=1;ssb=0;}else if(ssb<2)ssb++;else{band=0;ssb=0;}
-   freq=band?amFreq:fmFreq;reband();hf_draw();continue;}
-  int32_t d=0;
-  if(step)d=(k==APP_KEY_UP?1:-1)*(int32_t)stepNative();          /* UP/DOWN by the selected step */
-  if(d){err=0;clampf((int32_t)freq+d);tune();hf_draw();}
-  if(err==0&&!band){A->leaf_load(LEAF_RDS);hf_rds();A->leaf_load(LEAF_UI);} /* RDS leaf, then restore UI */
-  if(err==0&&now-last>=500){last=now;hf_draw();}
+  if(fresh&&(k==APP_KEY_SIDE1||k==APP_KEY_SIDE2)){                          /* side keys : seek up / down */
+   err=0;A->leaf_load(LEAF_SEEK);hf_seek(k==APP_KEY_SIDE1);
+   A->leaf_load(LEAF_UI);hf_draw();continue;}
+  if(fresh&&k==APP_KEY_MENU){                             /* cycle the mode */
+   uint8_t po=ssb;                                        /* sideband before the change */
+   ssb=(uint8_t)((ssb+1)&3u);                             /* AM -> USB -> LSB -> CW -> AM */
+   bfo=0;                                                 /* start every mode centered on the kHz grid */
+   freq=amFreq;
+   if(po&&ssb){ssbcfg();tune();}                          /* within SSB family (USB/LSB/CW): patch stays, reconfig + re-tune, no power-cycle */
+   else reband();                                         /* AM<->SSB: power-cycle (reloads the patch and shows SSB INIT when entering SSB) */
+   A->leaf_load(LEAF_UI);hf_draw();continue;}             /* reband may stream the patch into the window, clobbering the UI leaf: reload it before drawing */
+  if(step){                                                     /* UP/DOWN by the selected step */
+   int32_t dir=(k==APP_KEY_UP?1:-1);err=0;
+   if(ssb){                                                     /* SSB/CW: fine via BFO (Hz), carry into the 1 kHz VFO */
+    int32_t nb=(int32_t)bfo+dir*(int32_t)stepHz[stepIdx],df=0;
+    while(nb>= 1000){nb-=1000;df++;}
+    while(nb<=-1000){nb+=1000;df--;}
+    bfo=(int16_t)nb;
+    if(df){                                                     /* VFO moved: retune (the only click in SSB/CW fine tuning) */
+     prop(0x4000,0);                                            /* RX_VOLUME = 0: mute across the retune so it is a clean gap, not an AVC volume swell */
+     clampf((int32_t)freq+df);tune();                           /* tune() waits for STC, so the synth has settled by the time we unmute */
+     prop(0x4000,63);                                           /* RX_VOLUME restored */
+    }
+    setbfo();                                                   /* always refresh the fine offset */
+   }else{clampf((int32_t)freq+dir*(int32_t)stepNative());tune();} /* AM: whole-kHz VFO step */
+   hf_draw();
+  }
+  if(err==0&&ssb==3){A->leaf_load(LEAF_CW);hf_cw();} /* CW: decode a batch of audio blocks, draws its own screen */
+  else if(err==0&&now-last>=500){last=now;hf_draw();}
   A->backlight_update();
  }
  static const uint8_t down[]={0x11};uint8_t r;
  if(err!=1)cmd(down,1,&r,0);
  A->audio_path(false);A->bk_write(0x47,r47);A->bk_write(0x33,r33save);
- if(band!=sb||ssb!=sq||amFreq!=sa||fmFreq!=sf||stepIdx!=ss){
-  c[0]=(uint8_t)(band|(ssb<<1));c[1]=amFreq;c[2]=amFreq>>8;c[3]=fmFreq;c[4]=fmFreq>>8;c[5]=stepIdx;A->cfg_save(c,6);
+ if(ssb!=sq||amFreq!=sa||stepIdx!=ss){
+  c[0]=ssb;c[1]=(uint8_t)amFreq;c[2]=(uint8_t)(amFreq>>8);c[3]=stepIdx;c[4]=0;c[5]=0;A->cfg_save(c,6);
  }
  for(unsigned n=0;n<3;){n=A->get_key()==APP_KEY_INVALID?n+1:0;A->backlight_update();A->delay_ms(10);}
 }

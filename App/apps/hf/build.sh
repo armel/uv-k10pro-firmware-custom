@@ -8,10 +8,10 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"            # hf
 APP_NAME="HF"                       # launcher label (baked into the 64-byte header)
-APP_VER="0.4"                       # bumped: SSB patch embedded (assets + data leaves)
+APP_VER="1.5"                       # bumped: CW Morse decoder (Goertzel 700 Hz -> envelope -> adaptive timing -> text); FM removed (HF-only: AM/USB/LSB/CW)
 APP_API_MIN=5                       # paged app + leaf_load is an API 5 feature
 APP_VMA=${APP_VMA:-0x20000280}      # pinned overlay VMA (Core/py32f071xb.ld)
-LEAF_WIN_SIZE=0x400                 # 1024 B window; fits leaf_ui, leaf_rds and any patch leaf
+LEAF_WIN_SIZE=0x488                 # 1160 B window; fits the CW decoder leaf (largest, 1140 B) + patch leaves. Smaller window => larger resident root
 export HF_LEAF_WIN="$LEAF_WIN_SIZE" # gen_assets.py sizes the patch data leaves to this
 OUT="${APP_NAME// /}";OUT="${OUT//\//}"
 
@@ -34,13 +34,15 @@ step 0 patch   ; [ -f patch_ssb_content.bin ] || python3 ./fetch_patch.py patch_
 step 1 assets  ; python3 ./gen_assets.py "${APP}_assets.bin" "${APP}_assets.h"
 step 2 compile ; "$CC" $CFLAGS -c "${APP}_app.c" -o "${APP}_root.o"
                  "$CC" $CFLAGS -c leaf_ui.c -o leaf0.o
-                 "$CC" $CFLAGS -c leaf_rds.c -o leaf1.o
-step 3 link    ; "$CC" $CFLAGS $LDFLAGS "${APP}_root.o" leaf0.o leaf1.o -lgcc -o "${APP}.elf"
+                 "$CC" $CFLAGS -c leaf_seek.c -o leaf1.o
+                 "$CC" $CFLAGS -c leaf_cw.c -o leaf2.o
+step 3 link    ; "$CC" $CFLAGS $LDFLAGS "${APP}_root.o" leaf0.o leaf1.o leaf2.o -lgcc -o "${APP}.elf"
 step 4 objcopy ; "$OBJCOPY" -O binary -j .app "${APP}.elf" "${APP}.bin"
-                 "$OBJCOPY" -O binary -j .leaf0 "${APP}.elf" "leaf0.bin"      # UI,  leaf id 0
-                 "$OBJCOPY" -O binary -j .leaf1 "${APP}.elf" "leaf1.bin"      # RDS, leaf id 1
-                 leaves=(--leaf "leaf0.bin" --leaf "leaf1.bin"); pleaves=(); i=0
-                 while [ -f "patch_leaf${i}.bin" ]; do                        # patch data leaves, id 2..N
+                 "$OBJCOPY" -O binary -j .leaf0 "${APP}.elf" "leaf0.bin"      # UI,   leaf id 0
+                 "$OBJCOPY" -O binary -j .leaf1 "${APP}.elf" "leaf1.bin"      # SEEK, leaf id 1
+                 "$OBJCOPY" -O binary -j .leaf2 "${APP}.elf" "leaf2.bin"      # CW,   leaf id 2
+                 leaves=(--leaf "leaf0.bin" --leaf "leaf1.bin" --leaf "leaf2.bin"); pleaves=(); i=0
+                 while [ -f "patch_leaf${i}.bin" ]; do                        # patch data leaves, id 3..N
                    leaves+=(--leaf "patch_leaf${i}.bin"); pleaves+=("patch_leaf${i}.bin"); i=$((i + 1))
                  done
 step 5 pack    ; python3 ../pack_app.py "${APP}.bin" "${OUT}.app" \

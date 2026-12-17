@@ -2,8 +2,9 @@
  * Derived in part from Armel F4HWN's paged overlay link scripts.
  *
  * HF paged overlay: a resident root (bit-bang Si4732 driver, receiver engine,
- * key loop, shared state) plus one leaf (screen + RDS poll + seek) swapped into
- * the window. Leaf .data/.bss stay in the root region so leaf state persists. */
+ * key loop, shared state) plus code leaves (screen, seek, CW audio probe)
+ * swapped into the window. Leaf .data/.bss stay in the root region so leaf
+ * state persists. */
 APP_VMA       = DEFINED(APP_VMA) ? APP_VMA : 0x20000280;
 APP_LENGTH    = 0x1000;
 LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0x480;
@@ -31,8 +32,9 @@ SECTIONS {
     ASSERT(LEAF_WIN_SIZE % 4 == 0, "LEAF_WIN_SIZE must be a multiple of 4")
 
     OVERLAY LEAF_WIN_VMA : NOCROSSREFS {
-        .leaf0 { *leaf0.o(.text .text.* .rodata .rodata.*) }   /* UI: screen + seek + dec */
-        .leaf1 { *leaf1.o(.text .text.* .rodata .rodata.*) }   /* RDS FIFO drain */
+        .leaf0 { *leaf0.o(.text .text.* .rodata .rodata.*) }   /* UI: screen + dec */
+        .leaf1 { *leaf1.o(.text .text.* .rodata .rodata.*) }   /* automatic seek + live display */
+        .leaf2 { *leaf2.o(.text .text.* .rodata .rodata.*) }   /* CW decoder (phase 0: PA4 audio probe) */
     } > APP
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }
