@@ -57,11 +57,17 @@ static void decs(char *p,uint32_t n,unsigned d){do{p[--d]=(char)('0'+n%10u);n/=1
  * valid in AM and SSB: RESP4 RSSI dBuV, RESP5 SNR dB. Bar: 38 segments of
  * 3 px from x=7, 3/4 segment per dB up to S9 (34 dBuV = segment 25; S5 =
  * 10 dBuV, S7 = 22, 6 dB per S unit), then 0.3 segment per dB (+20 = 31),
- * matching the scale hf_draw prints on line 4. */
+ * matching the scale hf_draw prints on line 4.
+ * On the K10 the Si4732 sees the signal after the radio's own RF gain.
+ * Measured with a tinySA (2026-12-21): -73 dBm at the
+ * antenna reads 83 dBuV, flat 3.5-14.2 MHz, so HF_RSSI_OFS = 49 dB brings it back
+ * to antenna level (S9 = 34 dBuV). The chip reading saturates at 99 dBuV, so
+ * the meter tops out near S9+16. */
+#define HF_RSSI_OFS 49u
 void hf_meter(void){
  if(entry|help)return;                                     /* the entry and help screens have no meter (and are already blitted) */
  uint8_t q[]={0x43,0x00},r[6]={0};cmd(q,2,r,6);
- uint8_t rs=r[4],L=(uint8_t)(rs<34u?(rs*3u)>>2:25u+(uint8_t)(((rs-34u)*3u)/10u));
+ uint8_t rs=(uint8_t)(r[4]>HF_RSSI_OFS?r[4]-HF_RSSI_OFS:0u),L=(uint8_t)(rs<34u?(rs*3u)>>2:25u+(uint8_t)(((rs-34u)*3u)/10u));
  if(L>38u)L=38u;
  for(uint8_t x=0;x<128u;x++){A->fb[3][x]&=0x01u;A->fb[5][x]=0;}
  A->print_tiny("S",1,26,false,true);

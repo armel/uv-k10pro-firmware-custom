@@ -21,7 +21,7 @@ S ||||||||||||.........     S-meter
 
 - **Status bar**: the mode (inverted), then the name of the band you are in when there is one: amateur bands (IARU Region 1) as `40m HAM`, broadcast bands as `41m BC`, `MW BC`, `LW BC`. Outside a listed band it stays empty.
 - **Frequency**: in MHz, in the big digits of the radio's main screen. In USB/LSB/CW the two small digits after the kHz are the hundreds and tens of Hz; AM shows whole kHz. The digit that `UP`/`DOWN` changes is underlined (for the 5 / 25 / 50 / 500 steps, the digit they act on).
-- **S-meter**: the Si4732 RSSI, read every 300 ms. S9 = 34 dBuV (50 uV), 6 dB per S unit below, then the bar continues past +20 dB. The line below gives the raw RSSI in dBuV and the SNR in dB.
+- **S-meter**: the Si4732 RSSI, read every 300 ms. S9 = 34 dBuV (50 uV), 6 dB per S unit below, then the bar continues past +20 dB. The line below gives the level in dBuV and the SNR in dB. On the K10 the Si4732 sees the signal after the radio's own RF gain, so 49 dB is subtracted (`HF_RSSI_OFS` in `leaf_ctl.c`) to show the level at the antenna. That offset was measured with a tinySA: -73 dBm injected at the antenna reads 83 dBuV at the chip, flat from 3.5 to 14.2 MHz. The chip reading saturates at 99 dBuV, so the meter tops out near S9+16. The SNR is capped around 25 dB by the chip.
 - **Bottom line**: bandwidth, soft mute and (USB/LSB/CW) AVC. A setting is shown inverted when it is active, plain when it is off. The current step is on the right.
 
 ## Keys
@@ -124,7 +124,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 300 B) and the help text (2 pages of 6 lines, 384 B) sit at the start of the asset area. The SSB patch follows them, then continues in four raw data leaves (ids 2 to 5) that the root streams through the same window.
 
-Current footprint (2.9): HF.app 9657 B plus 3839 B of assets. Root 2656 / 2912 B, UI leaf 1177 / 1184 B (window `LEAF_WIN_SIZE` 0x4A0, now full), CTL leaf 1035 B.
+Current footprint (2.13): HF.app 9711 B plus 3839 B of assets. Root 2684 / 2896 B, UI leaf 1185 / 1200 B (window `LEAF_WIN_SIZE` 0x4B0, tight), CTL leaf 1047 / 1200 B.
 
 ---
 
