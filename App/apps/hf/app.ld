@@ -2,7 +2,7 @@
  * Derived in part from Armel F4HWN's paged overlay link scripts.
  *
  * HF paged overlay: a resident root (bit-bang Si4732 driver, receiver engine,
- * key loop, shared state) plus code leaves (screen, seek, CW audio probe)
+ * key loop, shared state) plus code leaves (screen, controls)
  * swapped into the window. Leaf .data/.bss stay in the root region so leaf
  * state persists. */
 APP_VMA       = DEFINED(APP_VMA) ? APP_VMA : 0x20000280;
@@ -33,8 +33,7 @@ SECTIONS {
 
     OVERLAY LEAF_WIN_VMA : NOCROSSREFS {
         .leaf0 { *leaf0.o(.text .text.* .rodata .rodata.*) }   /* UI: screen + dec */
-        .leaf1 { *leaf1.o(.text .text.* .rodata .rodata.*) }   /* automatic seek + live display */
-        .leaf2 { *leaf2.o(.text .text.* .rodata .rodata.*) }   /* CW decoder (phase 0: PA4 audio probe) */
+        .leaf1 { *leaf1.o(.text .text.* .rodata .rodata.*) }   /* CTL: BW / soft mute / AVC, direct entry, S-meter, config */
     } > APP
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }
