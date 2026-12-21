@@ -16,12 +16,15 @@
 #include "../app_api.h"
 #include "hf_assets.h"
 
-/* leaf ids, in the order build.sh links them. LEAF_UI/SEEK/CW are CODE leaves;
+/* leaf ids, in the order build.sh links them. LEAF_UI/SEEK are CODE leaves;
  * the patch data leaves (PATCH_FIRST_LEAF_ID.. in patch_map.h) are raw bytes
  * the resident loader reads with leaf_load, never executed. */
 #define LEAF_UI   0u                  /* screen + dec */
 #define LEAF_SEEK 1u                  /* automatic seek + live display */
-#define LEAF_CW   2u                  /* CW decoder */
+/* CW decoder DEACTIVATED (v2.1): leaf_cw.c kept in tree but unbuilt, and id 2 is
+ * now patch_leaf0 (PATCH_FIRST_LEAF_ID=2). To restore CW: rebuild leaf2 in
+ * build.sh, set PATCH_FIRST_LEAF_ID back to 3 in gen_assets.py, and re-add
+ * #define LEAF_CW 2u here plus the hf_cw() call in hf_app.c. */
 
 /* Overlay window base: where leaf_load drops a leaf. The resident patch loader
  * reads the patch data leaves here. Provided by app.ld (= LEAF_WIN_VMA). */
@@ -51,15 +54,23 @@ extern uint8_t  st;                   /* last Si4732 status byte (STC bit polled
 extern const uint8_t stepKHz[6];
 extern int16_t  bfo;                  /* SSB/CW fine-tune offset, Hz (folded into the displayed freq) */
 extern const uint16_t stepHz[6];      /* SSB/CW tuning steps, Hz */
+extern uint8_t  bwIdx;                /* bandwidth index within the current mode's set */
+extern uint8_t  smIdx;                /* soft-mute level: 0 off, 1, 2 */
+extern uint8_t  avc;                  /* SSB/CW AVC: 0 off, 1 on (A/B key) */
+extern uint16_t amFreq;               /* last tuned frequency in kHz (UI leaf writes it on direct entry) */
 
 /* ---- root services the leaf calls (resident) ---- */
 bool      cmd(const uint8_t *c, unsigned n, uint8_t *r, unsigned rn);
 void      prop(uint16_t p, uint16_t v);
 void      clampf(int32_t f);
 uint16_t  stepNative(void);
+void      tune(void);                 /* AM/SSB tune + wait STC (UI leaf direct entry calls it) */
+void      setbfo(void);               /* SSB/CW BFO = fine offset + CW tone */
 
 /* ---- leaf entry points (root calls after leaf_load of the matching leaf) ---- */
 void hf_draw(void);                   /* LEAF_UI:   full screen (entry / AM / USB / LSB / CW) */
+void hf_dsp(uint8_t key);             /* LEAF_UI:   cycle (BAND/SIDE3) or just apply (0) bandwidth + soft mute */
+void hf_entry(uint8_t k);             /* LEAF_UI:   one fresh keypress of direct kHz entry */
 void hf_seek(int up);                 /* LEAF_SEEK: automatic seek, live frequency shown */
 void hf_cw(void);                     /* LEAF_CW:   CW decoder (Goertzel + Morse, draws its own screen) */
 

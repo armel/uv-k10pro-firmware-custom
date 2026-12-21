@@ -39,8 +39,11 @@
 #define CW_COEFF  31538   /* round(2*cos(2*pi*7/160) * 2^14), Q14 (bin = 700 Hz) */
 #define CW_SH     14
 #define CW_BATCH  4u      /* 10 ms blocks processed per call (40 ms) */
-#define CW_REDRAW 3u      /* redraw the screen every N calls (~120 ms) */
+#define CW_DEB    2u      /* envelope debounce: blocks the raw bit must hold before the mark/silence state flips (kills 1-block noise spikes that collapse the dit estimate) */
+#define CW_REDRAW 8u      /* idle-fallback redraw: every N calls (~0.35 s) when no new char, to catch freq/param changes */
 #define CW_W      24u     /* decoded-text columns on screen */
+#define CW_BAR_X  2        /* tuning bar: left edge of the frame */
+#define CW_BARW   96u      /* tuning bar: inner fill width in px */
 
 /* Morse tree, indexed by the walk (start n=1; dit: n=2n, dah: n=2n+1); the
  * letter/digit sits at the final n (2..63). '#' marks an unused node. */
@@ -50,15 +53,15 @@ static const char MORSE[64]=
 /* ---- persistent decoder state (leaf .bss, kept across calls) ---- */
 static uint8_t  inited;
 static uint16_t fl,pk;            /* adaptive G noise floor / signal peak */
-static uint8_t  tone;             /* current envelope state (0/1) */
+static uint8_t  tone;             /* current (debounced) envelope state (0/1) */
+static uint8_t  deb;              /* debounce counter: blocks the raw bit has disagreed with tone */
 static uint16_t runlen;           /* 10 ms blocks in the current run */
 static uint8_t  dit;              /* dit length estimate, in blocks */
 static uint16_t code;             /* Morse tree accumulator (1 = empty) */
 static uint8_t  fch,fwd;          /* char / word already flushed in this space */
-static uint16_t lastg;            /* last G, for display */
 static char     text[CW_W+1];     /* scrolling decoded text (NUL-terminated) */
 static uint8_t  tlen;
-static uint8_t  drawctr;
+static uint8_t  drawctr;          /* redraw pacer: a push() forces the next gate to redraw; otherwise only the slow idle fallback does, so the ADC capture is not interrupted by the redraw blit (the main deaf window) between characters */
 
 static char *dec(char *p,uint32_t n,unsigned d){while(d){p[--d]='0'+n%10;n/=10;}return p;}
 
@@ -72,6 +75,7 @@ static uint32_t isqrt32(uint32_t v){
 static void push(char ch){                               /* append, scrolling left when full */
  if(tlen>=CW_W){for(uint8_t i=0;i+1u<CW_W;i++)text[i]=text[i+1];tlen=(uint8_t)(CW_W-1u);}
  text[tlen++]=ch;text[tlen]=0;
+ drawctr=(uint8_t)(CW_REDRAW-1u);                         /* new output: force the gate below to redraw on this call */
 }
 
 static void emitchar(void){                              /* decode the accumulated tree and reset it */
@@ -84,7 +88,6 @@ static void emitchar(void){                              /* decode the accumulat
 
 /* One 10 ms block of G folded into the envelope + Morse timing. */
 static void decode(uint16_t g){
- lastg=g;
  /* adaptive threshold with hysteresis */
  uint16_t thr=(uint16_t)((fl+pk)>>1);
  uint16_t marg=(pk>fl)?(uint16_t)((pk-fl)>>3):1u;
@@ -95,17 +98,20 @@ static void decode(uint16_t g){
  if(pk<(uint16_t)(fl+30u))pk=(uint16_t)(fl+30u);         /* keep a usable spread */
 
  if(nt!=tone){
-  if(tone){                                              /* a MARK just ended: dit or dah */
-   uint8_t isdah=runlen>(uint16_t)(dit*2u);
-   code=(uint16_t)(code*2u+(isdah?1u:0u));
-   uint16_t ref=isdah?(uint16_t)(runlen/3u):runlen;      /* observed dit length (unsigned /3) */
-   if(ref<2u)ref=2u;else if(ref>40u)ref=40u;
-   dit=(uint8_t)(((dit*3u)+ref)>>2);                     /* smooth the dit estimate */
-   if(dit<2u)dit=2u;
+  if(++deb>=CW_DEB){                                     /* commit the change only once the raw bit has held CW_DEB blocks */
+   deb=0;
+   if(tone){                                             /* a MARK just ended: dit or dah */
+    uint8_t isdah=runlen>(uint16_t)(dit*2u);
+    code=(uint16_t)(code*2u+(isdah?1u:0u));
+    uint16_t ref=isdah?(uint16_t)(runlen/3u):runlen;     /* observed dit length (unsigned /3) */
+    if(ref<3u)ref=3u;else if(ref>40u)ref=40u;
+    dit=(uint8_t)(((dit*3u)+ref)>>2);                    /* smooth the dit estimate */
+    if(dit<3u)dit=3u;                                    /* floor: a debounced mark is >= CW_DEB blocks, and this keeps inter-element gaps (1 dit) below the char-flush threshold (2 dit) */
+   }
+   tone=nt;runlen=0;
+   if(nt){fch=0;fwd=0;}                                  /* new mark: re-arm the gap flushes */
   }
-  tone=nt;runlen=0;
-  if(nt){fch=0;fwd=0;}                                   /* new mark: re-arm the gap flushes */
- }
+ }else deb=0;                                            /* raw bit agrees again: drop the pending change (rejects < CW_DEB-block noise spikes) */
  if(runlen<0xffffu)runlen++;
  if(!tone){                                              /* long silence flushes the char, then a word space */
   if(!fch&&code>1u&&runlen>=(uint16_t)(dit*2u)){emitchar();fch=1;}
@@ -114,7 +120,7 @@ static void decode(uint16_t g){
 }
 
 void hf_cw(void){
- if(!inited){inited=1;code=1u;dit=6u;fl=30u;pk=140u;text[0]=0;}
+ if(!inited){inited=1;code=1u;dit=6u;fl=30u;pk=140u;text[0]=0;drawctr=(uint8_t)(CW_REDRAW-1u);}
 
  A->af_capture_open();
  for(uint8_t blk=0;blk<CW_BATCH;blk++){                  /* a batch of 10 ms Goertzel blocks, one open/close */
@@ -132,7 +138,7 @@ void hf_cw(void){
  }
  A->af_capture_close();
 
- if(++drawctr<CW_REDRAW)return;                          /* throttle the redraw */
+ if(++drawctr<CW_REDRAW)return;                          /* no new char: skip the blit and keep sampling; only the slow idle fallback (or a push() above) redraws, to pick up freq/param changes */
  drawctr=0;
 
  A->display_clear();A->status_clear();A->draw_battery();
@@ -147,10 +153,16 @@ void hf_cw(void){
 
  A->print_normal(text,0,127,2);                          /* the decoded text, larger font */
 
- char b[20],*o=b;                                        /* "<on> G<g> <wpm>W": G and speed, with a tone flag */
- *o++=tone?'*':' ';*o++='G';o=A->append_i32(o,(int32_t)lastg);
- *o++=' ';o=A->append_i32(o,(int32_t)(120u/(dit?dit:1u)));*o++='W';*o=0;
- A->print_tiny(b,2,48,false,true);
+ { char p[]="S00000 BW0.0 SM0";                          /* step (Hz) + CW bandwidth + soft mute, same info as the AM/SSB screen */
+   dec(p+1,stepHz[stepIdx],5);
+   p[9]=(char)('0'+bwIdx);p[11]=bwIdx?'0':'5';            /* CW bw 0.5 / 1.0 kHz (bwIdx 0/1), no divide */
+   p[15]=(char)('0'+smIdx);
+   A->print_tiny(p,2,40,false,true); }
+
+ /* Tuning bar removed here: the CW screen now shows the full parameter set
+  * (freq, STEP, BW, SM) like the AM/SSB screen plus the decoded text, and the
+  * overlay is full. The 700 Hz level bar can return once we free overlay room
+  * (asm a resident root service to enlarge the window). */
 
  A->blit_status();A->blit_full();
 }
