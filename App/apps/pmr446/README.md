@@ -5,8 +5,7 @@ channel, decoding of the received code, and an emergency key for channel 7
 code 7. UV-K10 Pro, Fusion v8 (API level 5). Everything is in the app: the
 resident firmware is unchanged.
 
-> **Not tested on a radio yet.** The host test and the simulation below check
-> the logic only.
+> Tested on a UV-K10 Pro on 22 December 2026 (version 0.7).
 
 > PMR446 is reserved for approved handhelds with a fixed antenna and at most
 > 500 mW ERP. The UV-K10 Pro has a removable antenna and is not approved for it:
