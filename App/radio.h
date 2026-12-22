@@ -38,13 +38,6 @@
 #define K10_CAL_SQUELCH   0x020000u
 #define K10_CAL_SHIFT     (0x0200A8u - 0x0100D0u)   // F4HWN 0x100D0.. -> K10
 
-// Airband (BAND2) squelch easing, used only with ENABLE_SQUELCH_MORE_SENSITIVE.
-// The RSSI open threshold is lowered by (threshold >> SHIFT), so a weaker AM
-// carrier opens the squelch; the noise and glitch gates stay at stock, so band
-// noise does not. 2 = -25%, 3 = -12.5%. Smaller SHIFT = more sensitive (and
-// more prone to opening on noise). Tune here.
-#define K10_AIRBAND_RSSI_EASE_SHIFT  2
-
 // TX inhibit for bench work: build with -DK10_TX_INHIBIT to refuse every
 // transmission (RF path validated on 01/12/2026, enabled by default).
 

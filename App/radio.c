@@ -648,29 +648,31 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
         uint16_t noise_open   = pInfo->SquelchOpenNoiseThresh;
         uint16_t noise_close  = pInfo->SquelchCloseNoiseThresh;
 
-#if ENABLE_SQUELCH_MORE_SENSITIVE
-        // Airband only (BAND2, 108-137 MHz): ease the squelch so weak AM aviation
-        // traffic is not left muted by the tight stock cal, WITHOUT opening on
-        // band noise. Only the RSSI open threshold is lowered (by a fraction set
-        // in radio.h, K10_AIRBAND_RSSI_EASE_SHIFT); the noise and glitch gates
-        // keep their stock (tight) values, because they are what hold the squelch
-        // closed on pure noise. An earlier version also halved rssi_open and
-        // doubled the noise/glitch open thresholds, like the UV-K1 does on every
-        // band: on the K10 airband that opened on noise unless the squelch was
-        // maxed, so the noise/glitch easing was dropped. Hysteresis is kept
-        // (close stays below open).
-        if (Band == BAND2_108MHz)
-        {
-            uint16_t rssi_open  = pInfo->SquelchOpenRSSIThresh;
-            uint16_t rssi_close = pInfo->SquelchCloseRSSIThresh;
-            const uint16_t ease = (uint16_t)(rssi_open >> K10_AIRBAND_RSSI_EASE_SHIFT);
-            rssi_open = (rssi_open > ease) ? (uint16_t)(rssi_open - ease) : 0;
-            if (rssi_close >= rssi_open)
-                rssi_close = (rssi_open >= 2) ? (uint16_t)(rssi_open - 2) : 0;
-            pInfo->SquelchOpenRSSIThresh  = MIN(rssi_open,  255);
-            pInfo->SquelchCloseRSSIThresh = MIN(rssi_close, 255);
-            // noise and glitch open/close thresholds left at the stock cal values
-        }
+#if ENABLE_SQUELCH_MORE_SENSITIVE && !defined(K10_STOCK_CAL)
+        // (K10: the stock thresholds are used as is, like the stock firmware;
+        //  halving rssi_open put it below rssi_close and the squelch never held)
+        uint16_t rssi_open    = pInfo->SquelchOpenRSSIThresh;
+        uint16_t rssi_close   = pInfo->SquelchCloseRSSIThresh;
+        uint16_t glitch_open  = pInfo->SquelchOpenGlitchThresh;
+        uint16_t glitch_close = pInfo->SquelchCloseGlitchThresh;
+        // make squelch more sensitive
+        // note that 'noise' and 'glitch' values are inverted compared to 'rssi' values
+        rssi_open   = (rssi_open   * 1) / 2;
+        noise_open  = (noise_open  * 2) / 1;
+        glitch_open = (glitch_open * 2) / 1;
+
+        // ensure the 'close' threshold is lower than the 'open' threshold
+        if (rssi_close == rssi_open && rssi_close >= 2)
+            rssi_close -= 2;
+        if (noise_close == noise_open && noise_close  <= 125)
+            noise_close += 2;
+        if (glitch_close == glitch_open && glitch_close <= 253)
+            glitch_close += 2;
+
+        pInfo->SquelchOpenRSSIThresh    = MIN(rssi_open,    255);
+        pInfo->SquelchCloseRSSIThresh   = MIN(rssi_close,   255);
+        pInfo->SquelchOpenGlitchThresh  = MIN(glitch_open,  255);
+        pInfo->SquelchCloseGlitchThresh = MIN(glitch_close, 255);
 #endif
 
         pInfo->SquelchOpenNoiseThresh   = MIN(noise_open,   127);
