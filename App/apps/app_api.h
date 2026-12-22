@@ -51,7 +51,8 @@
  *      handoff / handoff_read, tx_prepare; the Labs system information slots
  *      become part of the layout in every build, so level 3 services have one
  *      offset; serial_read / serial_write / serial_ctl (the USB-C serial
- *      port, K-plug reserved; APP_CAP_SERIAL); blit_page, lcd_feed,
+ *      port and the temporarily borrowed UV-K10 Pro K-plug UART;
+ *      APP_CAP_SERIAL); blit_page, lcd_feed,
  *      viewer_update (the LCD without the K5Viewer side effect), vfo_stage
  *      (deferred update of the current VFO)
  *   4  mr: memory-channel query, scan-list name and deferred selection;
@@ -61,6 +62,7 @@
  *   5  leaf_load: paged apps (APP_FLAG_PAGED), whose code is a resident root
  *      plus leaves copied on demand into a window of the overlay, the code
  *      area taking as many 4 KiB sectors of the app pool as it needs;
+ *      mr: complete stored-channel settings through APP_MR_READ_FULL;
  *      radio_ctl: model-specific radio
  *      operations, Spectrum's RX state, settled raw-RSSI sample and the raw
  *      NMEA sentences and the local time settings of the UV-K10 Pro GNSS
@@ -70,11 +72,16 @@
  *      the resident APRS RX demodulator and its log of the frames received,
  *      in the background or while the app runs (APRS RX); sys_debug: the RAM
  *      layout, and the stack depth of the last apps in a debug build. The
- *      APRS service also offers one-shot beacon/ACK jobs to a silent provider.
- *   6  aprs_ctl reports the identifier of an ACK addressed to this station
- *      when it is the newest received frame. */
+ *      APRS service also offers one-shot beacon/ACK jobs to a silent provider;
+ *      aprs_ctl reports the identifier of an ACK addressed to this station
+ *      when it is the newest received frame; my_call_set stages the MyCall
+ *      station callsign that my_call (the former boot_callsign) reads;
+ *      rflog_ctl walks and clears the resident RX/TX log; flash_ctl provides
+ *      raw external-Flash access for service applications such as AirCopy and
+ *      identifies the physical sectors owned by the running app, then can
+ *      restart the radio after persistent state has been replaced. */
 #define APP_ABI_MAJOR  1u
-#define APP_API_LEVEL  6u
+#define APP_API_LEVEL  5u
 
 /* App name length in app_header_t, the name handoff() takes (API level 3). */
 #define APP_NAME_LEN    16
@@ -91,6 +98,8 @@
 #define APP_API_ASSETS 2u
 /* Minimum API level for the memory-channel service. */
 #define APP_API_MEMORY 4u
+/* Minimum API level for APP_MR_READ_FULL. */
+#define APP_API_MEMORY_FULL 5u
 /* Minimum API level for the live GPS service. */
 #define APP_API_GPS    4u
 /* Minimum API level of a paged app (leaf_load, APP_FLAG_PAGED). */
@@ -103,7 +112,72 @@
 /* API level of the resident APRS service (aprs_ctl). */
 #define APP_API_APRS   5u
 /* API level of APP_APRS_ACK_ID. */
-#define APP_API_APRS_ACK 6u
+#define APP_API_APRS_ACK 5u
+/* API level of the resident RX/TX log (rflog_ctl). */
+#define APP_API_RFLOG  5u
+/* API level of raw external-Flash service (flash_ctl). */
+#define APP_API_FLASH  5u
+/* API level of APP_FLASH_SECTOR_FLAGS. */
+#define APP_API_FLASH_LAYOUT 5u
+
+/* flash_ctl operations (API level 5, APP_CAP_FLASH_RW). READ/ERASE/PROGRAM
+ * use true physical addresses and never the overlay sector cache; mutations
+ * refuse the calibration and its recovery staging/marker. INFO writes
+ * app_flash_info_t and advertises a workspace sector that a service app may
+ * use for its own cache-safe transactions. A successful operation returns
+ * zero. */
+enum {
+    APP_FLASH_INFO    = 0,
+    APP_FLASH_READ    = 1,
+    APP_FLASH_ERASE   = 2,
+    APP_FLASH_PROGRAM = 3,
+    /* Operation 4 was used by an unreleased resident PATCH prototype. Keep
+     * the number vacant so locally built apps fail closed on later firmware. */
+    /* Append an IDLE record to the overlay resume journal before an app
+     * deliberately replaces the app pool. Address/buffer/size must be zero. */
+    APP_FLASH_DISARM_RESUME = 5,
+    /* Query a sector-aligned physical address. Returns an APP_FLASH_SECTOR_*
+     * bit mask describing model-specific preserved data, the running app and
+     * regions whose replacement makes the resident UI assets unavailable.
+     * With APP_FLASH_SECTOR_KEEP, the sector also holds a few bytes that
+     * belong to this radio (UV-K10 Pro: the BatCal record of each config
+     * bank): a clone compares and sends them as 0xFF and the receiver keeps
+     * its own. buffer/size must be zero. */
+    APP_FLASH_SECTOR_FLAGS = 6,
+    /* Restart after a service operation has replaced persistent external
+     * state. address/buffer/size must all be zero; success does not return. */
+    APP_FLASH_RESTART = 7,
+};
+#define APP_FLASH_OK                 0
+#define APP_FLASH_SECTOR_APP         (1u << 0)
+#define APP_FLASH_SECTOR_PRESERVE    (1u << 1)
+#define APP_FLASH_SECTOR_UI_ASSET    (1u << 2)
+#define APP_FLASH_SECTOR_KEEP        (1u << 3)
+/* Where the per-radio bytes of an APP_FLASH_SECTOR_KEEP sector lie: their
+ * offset in the sector in bits 8..19, their count (1..APP_FLASH_KEEP_MAX) in
+ * bits 20..23. The result stays positive, never APP_FLASH_ERROR. */
+#define APP_FLASH_KEEP(offset, size) \
+    (((uint32_t)(offset) << 8) | ((uint32_t)(size) << 20))
+#define APP_FLASH_KEEP_OFFSET(flags) \
+    ((uint16_t)(((uint32_t)(flags) >> 8) & 0x0FFFu))
+#define APP_FLASH_KEEP_SIZE(flags) \
+    ((uint8_t)(((uint32_t)(flags) >> 20) & 0x0Fu))
+#define APP_FLASH_KEEP_MAX           15u
+#define APP_FLASH_ERROR             (-1)
+/* Largest geometry understood by this API revision. INFO reports the actual
+ * device capacity (UV-K1: 2 MiB, UV-K10 Pro: 4 MiB). */
+#define APP_FLASH_MAX_SIZE    0x00400000u
+#define APP_FLASH_SECTOR_SIZE 0x00001000u
+#define APP_FLASH_CHUNK_MAX   256u
+typedef struct {
+    uint32_t size;
+    uint32_t bank_base;
+    uint32_t scratch_base;
+    uint16_t sector_size;
+    uint16_t chunk_max;
+} app_flash_info_t;
+_Static_assert(sizeof(app_flash_info_t) == 16u,
+               "app Flash geometry layout changed");
 
 /* KEY codes mirrored from driver/keyboard.h (enum KEY_Code_e). Kept in sync by
  * value so the app stays independent of the firmware headers. */
@@ -259,11 +333,12 @@ _Static_assert(offsetof(app_mr_channel_t, name) == 4u &&
                sizeof(app_mr_channel_t) == 16u,
                "memory-channel ABI layout changed");
 
-/* Memory-channel service operations and results (API level 4). */
+/* Memory-channel service operations and results (API levels 4 and 5). */
 enum {
-    APP_MR_READ      = 0, /* index is a memory, out is app_mr_channel_t * or NULL   */
-    APP_MR_LIST_NAME = 1, /* index is 1..APP_MR_LISTS, out is char[5] or NULL       */
-    APP_MR_STAGE     = 2, /* index is a memory, out is ignored                       */
+    APP_MR_READ       = 0, /* index: memory; out: app_mr_channel_t * or NULL         */
+    APP_MR_LIST_NAME  = 1, /* index: 1..APP_MR_LISTS; out: char[5] or NULL           */
+    APP_MR_STAGE      = 2, /* index: memory; out ignored                              */
+    APP_MR_READ_FULL  = 3, /* API 5; index: memory; out: app_beam_channel_t * or NULL */
 };
 #define APP_MR_LISTS 24u
 #define APP_MR_COUNT 1024u
@@ -304,7 +379,7 @@ typedef struct {
     uint8_t     *count;   /* records in the queue                            */
 } app_log_queue_t;
 
-/* Resident APRS RX operations (API levels 5 and 6, aprs_ctl below). */
+/* Resident APRS RX operations (API level 5, aprs_ctl below). */
 enum {
     APP_APRS_POLL  = 0, /* runs the demodulator, starting RX first if needed;
                            arg is an APP_APRS_POLL_* flag set;
@@ -324,7 +399,7 @@ enum {
      * with RESET_RX starts it cleanly again after the radio settles. */
     APP_APRS_RX_STOP  = 8,
     /* Identifier 1..99 only when the newest logged frame is an ACK addressed
-     * to this station, 0 otherwise.  arg and out are unused (API level 6). */
+     * to this station, 0 otherwise.  arg and out are unused (API level 5). */
     APP_APRS_ACK_ID   = 9,
 };
 #define APP_APRS_POLL_RESET_RX       0x01u
@@ -353,6 +428,55 @@ typedef struct {
 } app_aprs_tx_job_t;
 _Static_assert(sizeof(app_aprs_tx_job_t) == 14u,
                "silent APRS job layout changed");
+
+/* Resident RX/TX log operations (API level 5, rflog_ctl below).
+ *
+ * The log is a ring of entries, each at a slot (0..APP_RFLOG_SLOTS - 1). An
+ * app walks it slot by slot: OLDER from APP_RFLOG_HEAD gives the newest
+ * entry, OLDER from a slot the next older one, NEWER the next newer one, up
+ * to the newest. Both return the slot of the entry and fill out, or
+ * APP_RFLOG_END. OLDER stops past the 512 newest RX/TX rows, as K5Viewer
+ * does. Session markers (APP_RFLOG_SESSION) separate power-ons and RfLog
+ * switch-ons: they carry no traffic, and their number is APP_RFLOG_NO_NUMBER.
+ * Slots stay valid while the app runs (nothing is logged meanwhile), until
+ * CLEAR, which erases the whole log (eight sector erases, up to a second or
+ * two) and returns 0. STATE returns APP_RFLOG_STATE_* bits; arg and out are
+ * unused for STATE and CLEAR. */
+enum {
+    APP_RFLOG_STATE = 0,
+    APP_RFLOG_OLDER = 1,  /* arg: a slot or APP_RFLOG_HEAD; out: app_rflog_entry_t */
+    APP_RFLOG_NEWER = 2,  /* arg: a slot;                   out: app_rflog_entry_t */
+    APP_RFLOG_CLEAR = 3,
+};
+#define APP_RFLOG_HEAD          0xFFFFu
+#define APP_RFLOG_END           (-1)
+#define APP_RFLOG_SLOTS         1024u
+#define APP_RFLOG_STATE_ON      0x01u  /* RfLog on: RX and TX are logged     */
+#define APP_RFLOG_STATE_TRAFFIC 0x02u  /* at least one RX/TX row is held     */
+#define APP_RFLOG_TX            0x01u  /* entry flags                        */
+#define APP_RFLOG_MONITOR       0x04u  /* RX opened by MONITOR               */
+#define APP_RFLOG_SESSION       0x08u  /* session marker                     */
+#define APP_RFLOG_NO_CHANNEL    0xFFFFu
+#define APP_RFLOG_NO_NUMBER     0xFFFFu
+#define APP_RFLOG_BATT_UNKNOWN  0xFFu
+#define APP_RFLOG_NAME_LEN      10u
+
+/* One entry of the log. */
+typedef struct {
+    uint32_t frequency;   /* 10 Hz units (TX frequency for a TX row)          */
+    uint16_t duration_s;  /* 1.. seconds                                      */
+    uint16_t channel;     /* memory channel 0.., APP_RFLOG_NO_CHANNEL for VFO */
+    uint8_t  flags;       /* APP_RFLOG_TX, _MONITOR, _SESSION                 */
+    uint8_t  meter;       /* RX: S-meter peak, 0..9 then S9+(meter - 9) dB;
+                             TX: power 0 (USER) .. 7 (HIGH)                    */
+    uint8_t  batt;        /* lowest battery voltage, centivolts above 6.00 V,
+                             APP_RFLOG_BATT_UNKNOWN                            */
+    uint8_t  reserved;
+    uint16_t number;      /* 0 for the newest RX/TX row, 1 for the one before  */
+    char     name[APP_RFLOG_NAME_LEN + 1u]; /* channel name, "" when none      */
+} app_rflog_entry_t;
+_Static_assert(sizeof(app_rflog_entry_t) == 28u,
+               "app RF log entry layout must stay stable");
 
 /* RAM layout and stack probe (API level 5, sys_debug below).
  *
@@ -423,13 +547,13 @@ enum {
 /* CRITICAL PERSISTENCE RULE
  *
  * The app executes from the RAM buffer also used as PY25Q16's sector cache.
- * Therefore no API callback may erase or write the main array of the external
- * flash while app_main() is running: a read-modify-write would overwrite the
- * executing app.  Services such as cfg_save, fm_commit and beam_save must only
- * stage resident RAM state; APP_LaunchOverlay commits it after app_main()
- * returns. The one exception is rec_log (API level 5): it erases and programs
- * the log sectors of the running app directly, a program or an erase at a
- * time, and never goes through the sector cache.
+ * Therefore no API callback may perform the ordinary cached read-modify-write
+ * while app_main() is running: it would overwrite the executing app. Services
+ * such as cfg_save, fm_commit and beam_save only stage resident RAM state;
+ * APP_LaunchOverlay commits it after app_main() returns. rec_log (API level 5)
+ * and flash_ctl (API level 5) are explicit exceptions: they erase/program
+ * through the cache-bypass primitives. A service app can use the separate
+ * scratch sector reported by APP_FLASH_INFO for a read-modify-write.
  *
  * RESUME: the radio has no soft power-off, so it may be switched off while an
  * app runs. The loader logs the running app and each config cfg_save stages
@@ -516,7 +640,7 @@ typedef struct app_api {
     void     (*tx_end)(void);        /* PA off + RADIO_SetupRegisters (back to RX) */
     void     (*tx_carrier)(bool on); /* gate the PA on/off (beacon A1A carrier keying)  */
     uint32_t (*tx_freq)(void);       /* current TX VFO frequency (x10 Hz)          */
-    void     (*boot_callsign)(char *buf, uint8_t len); /* sanitised callsign from the boot message */
+    void     (*my_call)(char *buf, uint8_t len);  /* MyCall callsign, NUL-padded to len, "" when unset */
     void     (*print_string)(const char *s, uint8_t start, uint8_t end,
                              uint8_t line, uint8_t width);   /* UI_PrintString (big font) */
 
@@ -678,9 +802,11 @@ typedef struct app_api {
 
     /* ---- API level 3: serial ports (APP_CAP_SERIAL) ----
      * port: APP_SERIAL_USB, the USB-C CDC port (a PC or a phone in OTG: the
-     * radio is a USB device, never a host).  APP_SERIAL_KPLUG, the K-plug
-     * UART, is reserved and not implemented yet: serial_ctl returns 0 (no
-     * APP_SERIAL_OK), serial_read 0 and serial_write false.
+     * radio is a USB device, never a host). APP_SERIAL_KPLUG is the UV-K10 Pro
+     * K-plug UART. While an app owns it, Fusion powers the GNSS module down,
+     * lends its shared USART1/DMA ring to the app, then restores the previous
+     * GNSS hardware state when the app returns. Other models/builds report no
+     * APP_SERIAL_OK for that port.
      * From the app's first serial call until it returns, the resident command
      * parser and K5Viewer leave the USB port alone; when the app returns, the
      * loader drops the bytes it left unread.
@@ -696,11 +822,10 @@ typedef struct app_api {
      * completes in the USB interrupt).
      * serial_ctl returns the port state: APP_SERIAL_* bits, the events since
      * the previous serial_ctl.  baud is for the K-plug, ignored for USB.
-     * Planned for the K-plug (3.3 V TTL, the programming cable's lines; RX
-     * shares its contact with a speaker-mic's PTT): a 256-byte DMA ring that
-     * cannot report a lap, writes at the baud rate unconditionally, the baud
-     * rate set by serial_ctl (0 = unchanged) and 38400 bauds restored when
-     * the app returns. */
+     * The K-plug is 3.3 V TTL on the programming cable's lines; RX shares its
+     * contact with a speaker-mic's PTT. It reuses the GNSS 512-byte DMA ring,
+     * which cannot report a lap. Writes use the requested baud rate
+     * unconditionally; baud 0 means 38400 on first claim and unchanged later. */
     uint16_t (*serial_read)(uint8_t port, void *buf, uint16_t len);
     bool     (*serial_write)(uint8_t port, const void *buf, uint16_t len);
     uint8_t  (*serial_ctl)(uint8_t port, uint32_t baud);
@@ -743,6 +868,12 @@ typedef struct app_api {
      * APP_MR_READ returns the channel's scan-list value (0 for none,
      * 1..APP_MR_LISTS, or APP_MR_EVERY), or APP_MR_INVALID. If out is not
      * NULL, it receives the RX frequency and NUL-terminated name.
+     *
+     * APP_MR_READ_FULL (API level 5) returns the same result and, if out is
+     * not NULL, the complete stored channel as an app_beam_channel_t:
+     * frequency and offset, RX/TX subaudible codes and types, modulation,
+     * step, bandwidth, power, locks, scan list, compander and name. Fields
+     * unavailable in the resident build are zero.
      *
      * APP_MR_LIST_NAME returns the trimmed name length (0..4), or
      * APP_MR_INVALID for an invalid list. If out is not NULL, char[5] receives
@@ -828,7 +959,7 @@ typedef struct app_api {
      * which were being dropped anyway. CLEAR empties the queue (*count = 0)
      * and erases the log. */
     int32_t  (*rec_log)(uint8_t op, uint32_t arg, void *rec);
-    /* ---- API level 5/6: resident APRS RX (APP_APRS_* above) ----
+    /* ---- API level 5: resident APRS RX (APP_APRS_* above) ----
      * The firmware decodes APRS itself (app/aprs.c) and keeps every frame in
      * its APRS log, two sectors of the external flash: in the background when
      * the AprsRx setting is on, and while an app polls it. The loader stops
@@ -849,7 +980,7 @@ typedef struct app_api {
      * the frame (a few ms at worst). After the app, RX goes on in the
      * background if AprsRx is on, and stops otherwise. RX_STOP lets an app
      * suspend the decoder and its 9.6 kHz interrupt immediately before its
-     * own transmitter; POLL with RESET_RX restarts it. At level 6, ACK_ID
+     * own transmitter; POLL with RESET_RX restarts it. ACK_ID
      * exposes the already-decoded ID of a direct ACK without making an app
      * read and parse the same frame again. A build without resident APRS
      * leaves the slot NULL. */
@@ -862,7 +993,36 @@ typedef struct app_api {
      * The layout is in every build; probe is NULL without ENABLE_STACK_PROBE. */
     const app_debug_t *sys_debug;
 
+    /* ---- API level 5: the MyCall station callsign ----
+     * Stores up to APP_MY_CALL_MAX characters of call[0..len) as the radio's
+     * callsign, the one my_call reads: A-Z, 0-9 and '/', upper-cased, others
+     * dropped; len 0 clears it. Staged in RAM like cfg_save, and my_call
+     * returns it at once; the loader writes the flash after app_main returns
+     * (the app runs from the sector cache a write would reuse). Not kept if
+     * the radio is switched off inside the app. */
+    void (*my_call_set)(const char *call, uint8_t len);
+
+    /* ---- API level 5: the resident RX/TX log (APP_RFLOG_* above) ----
+     * Reads the log through the sector-cache bypass and erases it without
+     * touching the cache, so the app may call it at any time. A build without
+     * the RX/TX log leaves the slot NULL. */
+    int32_t (*rflog_ctl)(uint8_t op, uint32_t arg, void *out);
+
+    /* ---- API level 5: raw external Flash (APP_FLASH_* above) ----
+     * The app itself remains in the 4 KiB sector-cache RAM while these calls
+     * run. READ/ERASE/PROGRAM bypass that cache. The protected calibration and
+     * recovery sectors remain readable but cannot be mutated through this API;
+     * scratch_base from INFO is writable workspace owned by the active app.
+     * The service also identifies and protects every physical sector of the
+     * running app, using the page map captured before app_main starts. A build
+     * without external-Flash writes leaves the slot NULL. */
+    int32_t (*flash_ctl)(uint8_t op, uint32_t address, void *buffer,
+                         uint16_t size);
+
 } app_api_t;
+
+/* Longest MyCall callsign (my_call needs a buffer one byte longer). */
+#define APP_MY_CALL_MAX 10u
 
 /* Serial ports and serial_ctl state bits (API level 3). */
 enum { APP_SERIAL_USB = 0, APP_SERIAL_KPLUG = 1 };
@@ -890,7 +1050,10 @@ _Static_assert(offsetof(app_api_t, handoff) == 356u &&
                offsetof(app_api_t, rec_log) == 416u &&
                offsetof(app_api_t, aprs_ctl) == 420u &&
                offsetof(app_api_t, sys_debug) == 424u &&
-               sizeof(app_api_t) == 428u,
+               offsetof(app_api_t, my_call_set) == 428u &&
+               offsetof(app_api_t, rflog_ctl) == 432u &&
+               offsetof(app_api_t, flash_ctl) == 436u &&
+               sizeof(app_api_t) == 440u,
                "app_api_t is append-only: every edition shares this layout");
 
 /* Wrap-safe modular ordering for deadlines less than half a cycle-counter

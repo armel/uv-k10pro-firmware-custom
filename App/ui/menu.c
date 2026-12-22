@@ -235,6 +235,10 @@ _Static_assert(ARRAY_SIZE(gKeyHelpK1) == ARRAY_SIZE(gKeyHelpK10),
 
 const char* gSubMenu_NA = "N/A";
 
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+uint8_t gCpyCfgProgress;
+#endif
+
 const char gSubMenu_RXMode[][16] FW_ASSET =
 {
     "MAIN\nONLY",       // TX and RX on main only
@@ -464,7 +468,6 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         };
     #endif
 
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         const char gSubMenu_SET_KEY[][9] FW_ASSET =
         {
             "KEY_MENU",
@@ -473,7 +476,6 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
             "KEY_EXIT",
             "KEY_STAR"
         };
-    #endif
 #endif
 
 #define SIDEFUNCTION_NAMES(X) \
@@ -573,9 +575,7 @@ const char CategoryNames[CAT_COUNT][9] FW_ASSET = {
     [CAT_AUDIO]    = "Audio",
     [CAT_RADIO]    = "Radio",
     [CAT_DTMF]     = "DTMF",
-#ifdef ENABLE_FEAT_K10_GPS
     [CAT_GPS]      = "GPS",
-#endif
     [CAT_SERVICE]  = "Service",
     [CAT_ALL]      = "All",
 };
@@ -594,6 +594,9 @@ static const uint8_t CatChannels[] = {
     MENU_MEM_CH, MENU_DEL_CH, MENU_MEM_NAME,
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     MENU_SET_CFG,
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+    MENU_CPY_CFG,
+#endif
 #endif
 };
 static const uint8_t CatScan[]    = {
@@ -604,9 +607,7 @@ static const uint8_t CatScan[]    = {
 };
 static const uint8_t CatKeys[]    = {
     MENU_F1SHRT, MENU_F1LONG, MENU_F2SHRT, MENU_F2LONG, MENU_F3SHRT, MENU_F3LONG, MENU_MLONG, MENU_AUTOLK, MENU_SET_LCK,
-#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
     MENU_SET_KEY,
-#endif
     MENU_SET_PTT, MENU_1_CALL, MENU_KEYMAP, MENU_KEYHELP,
 };
 static const uint8_t CatPower[]   = {
@@ -639,17 +640,14 @@ static const uint8_t CatAudio[]   = {
 };
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
-#ifdef ENABLE_FEAT_F4HWN_APRS
-    MENU_APRS,
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-    MENU_APRS_ACK, MENU_APRS_BCN,
-#endif
+    MENU_MY_CALL,
+    MENU_APRS, MENU_APRS_ACK, MENU_APRS_BCN,
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    MENU_RF_LOG,
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
-#ifdef ENABLE_FEAT_K10_GPS
 static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST };
-#endif
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_RESET };
 
 typedef struct { const uint8_t *ids; uint8_t len; } cat_list_t;
@@ -664,9 +662,7 @@ static const cat_list_t CategoryLists[CAT_COUNT] = {
     [CAT_AUDIO]    = { CatAudio,    ARRAY_SIZE(CatAudio)    },
     [CAT_RADIO]    = { CatRadio,    ARRAY_SIZE(CatRadio)    },
     [CAT_DTMF]     = { CatDtmf,     ARRAY_SIZE(CatDtmf)     },
-#ifdef ENABLE_FEAT_K10_GPS
     [CAT_GPS]      = { CatGps,      ARRAY_SIZE(CatGps)      },
-#endif
     [CAT_SERVICE]  = { CatService,  ARRAY_SIZE(CatService)  },
     [CAT_ALL]      = { NULL, 0 },
 };
@@ -1077,6 +1073,33 @@ static bool UI_MENU_FormatPageIndicator(char *buffer, int menu)
             (unsigned)(gSubMenuSelection - minimum + 1),
             (unsigned)(maximum - minimum + 1));
     return true;
+}
+
+/* The 10-character edit box shared by ChName and MyCall: the text on line 2,
+ * a dash under each cell with a caret at the cursor, and the letter case. */
+static void UI_MENU_DrawEditBox(uint8_t x1, uint8_t x2)
+{
+    UI_PrintString(edit, x1, x2, 2, 8);
+    if (edit_index >= 10)
+        return;
+
+    uint8_t x = x1 - 1;
+    for (uint8_t i = 0; i < 10; i++)
+    {
+        if (i != edit_index)
+        {
+            if (edit[i] != 'g' && edit[i] != 'j')
+                UI_DrawLineBuffer(gFrameBuffer, x, 29, x + 6, 29, 1);
+        }
+        else
+        {
+            UI_DrawLineBuffer(gFrameBuffer, x + 2, 30, x + 4, 30, 1);
+            UI_DrawPixelBuffer(gFrameBuffer, x + 3, 29, 1);
+        }
+        x += 8;
+    }
+
+    UI_PrintStringSmallNormal(edit_is_uppercase ? "ABC" : "abc", 77, 0, 4);
 }
 
 void UI_DisplayMenu(void)
@@ -1505,32 +1528,7 @@ void UI_DisplayMenu(void)
                     UI_PrintString(pPrintStr, menu_item_x1, menu_item_x2, 2, 8);
                 }
                 else
-                {   // show the channel name being edited
-                    //UI_PrintString(edit, menu_item_x1, 0, 2, 8);
-                    UI_PrintString(edit, menu_item_x1, menu_item_x2, 2, 8);
-                    if (edit_index < 10) {
-                        // UI_PrintString("^", menu_item_x1 - 1 + (8 * edit_index),0, 4, 8); // show the cursor
-                        uint8_t x = menu_item_x1 - 1;
-                        for (uint8_t i = 0; i < 10; i++) 
-                        {
-                            if (i != edit_index) 
-                            {
-                                if (edit[i] != 'g' && edit[i] != 'j')
-                                {
-                                    UI_DrawLineBuffer(gFrameBuffer, x, 29, x + 6, 29, 1);
-                                }
-                            }
-                            else 
-                            {
-                                UI_DrawLineBuffer(gFrameBuffer, x + 2, 30, x + 4, 30, 1);
-                                UI_DrawPixelBuffer(gFrameBuffer, x + 3, 29, 1);
-                            }
-                            x += 8;
-                        }
-                        
-                        UI_PrintStringSmallNormal(edit_is_uppercase ? "ABC" : "abc", 77, 0, 4);
-                    }
-                }
+                    UI_MENU_DrawEditBox(menu_item_x1, menu_item_x2);
 
                 if (!gAskForConfirmation)
                 {   // show the frequency so that the user knows the channels frequency
@@ -1542,6 +1540,19 @@ void UI_DisplayMenu(void)
             already_printed = true;
             break;
         }
+
+        case MENU_MY_CALL:
+            if (!gIsInSubMenu)
+                edit_index = -1;
+            if (edit_index < 0)
+            {   // show the stored callsign, or NONE as other empty menu values
+                SETTINGS_FetchMyCall(String);
+                UI_PrintString(String[0] ? String : "NONE", menu_item_x1, menu_item_x2, 2, 8);
+            }
+            else
+                UI_MENU_DrawEditBox(menu_item_x1, menu_item_x2);
+            already_printed = true;
+            break;
 
         case MENU_SAVE:
             if (gSubMenuSelection == 0)
@@ -1850,35 +1861,23 @@ void UI_DisplayMenu(void)
             already_printed = true;
             break;
 
-#ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_APRS_ACK:
         case MENU_APRS_BCN:
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case MENU_RF_LOG:
 #endif
             FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             break;
-#endif
 
-#ifdef ENABLE_FEAT_K10_GPS
         case MENU_GPS:
         case MENU_GPS_DST:
-            FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
-            if (GPS_IsAbsent()) {
-                strcpy(top_right_badge, "N/A");
-                top_right_badge_line = 5;
-            }
-            break;
-
         case MENU_GPS_TZ:
-            GPS_FormatTz(String, gSubMenuSelection);
-            if (GPS_IsAbsent()) {
-                strcpy(top_right_badge, "N/A");
-                top_right_badge_line = 5;
-            }
+            if (m == MENU_GPS_TZ)
+                SETTINGS_FormatGpsTz(String, gSubMenuSelection);
+            else
+                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             break;
-
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:
@@ -1886,6 +1885,28 @@ void UI_DisplayMenu(void)
             if (gSubMenuSelection != 0)
                 String[4] = (char)('0' + gSubMenuSelection);
             break;
+
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+        case MENU_CPY_CFG:
+        {   /* "M TO C2": the active bank onto the chosen one, the gauge below
+             * while the copy runs */
+            const uint8_t src = MB_GetActiveBank();
+            const uint8_t dst = MB_CopyTarget((uint8_t)gSubMenuSelection);
+            char *out = String;
+            if (src != 0u)
+                *out++ = 'C';
+            *out++ = src ? (char)('0' + src) : 'M';
+            strcpy(out, " TO ");
+            out += 4;
+            if (dst != 0u)
+                *out++ = 'C';
+            *out++ = dst ? (char)('0' + dst) : 'M';
+            *out = '\0';
+            if (gAskForConfirmation == 2)
+                ST7565_Gauge(4, 0, 64, gCpyCfgProgress);
+            break;
+        }
+#endif
 #endif
 
         case MENU_F1SHRT:
@@ -2040,11 +2061,9 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
             case MENU_SET_KEY:
                 FW_ASSETS_STRCPY(String, gSubMenu_SET_KEY, gSubMenuSelection);
-                break;                
-        #endif
+                break;
 #endif
 
         copy_menu_choice:
@@ -2146,12 +2165,12 @@ void UI_DisplayMenu(void)
                 DCS_GetCtcssApprovedIndex(gSubMenuSelection - 1) : 
                 DCS_GetDcsApprovedIndex(gSubMenuSelection - 1);
                 
-            const uint8_t width = is_ctcs ? 2 : 3;
-
             if (approved_index != 0xFF) {
-                sprintf(top_right_badge, "%0*u/%02u", width, (unsigned)gSubMenuSelection, (unsigned)approved_index + 1);
+                sprintf(top_right_badge, is_ctcs ? "%02u/%02u" : "%03u/%02u",
+                        (unsigned)gSubMenuSelection, (unsigned)approved_index + 1);
             } else {
-                sprintf(top_right_badge, "%0*u/--", width, (unsigned)gSubMenuSelection);
+                sprintf(top_right_badge, is_ctcs ? "%02u/--" : "%03u/--",
+                        (unsigned)gSubMenuSelection);
             }
         }
     }
@@ -2161,6 +2180,11 @@ void UI_DisplayMenu(void)
         sprintf(top_right_badge, "%03d", gSubMenuSelection);
     }
 #endif
+
+    if (MENU_IsUnavailable(m)) {
+        strcpy(top_right_badge, "N/A");
+        top_right_badge_line = 5;
+    }
 
     if (top_right_badge[0] != '\0') {
         UI_MENU_DrawTopRightRoundedBadge(top_right_badge, top_right_badge_line, true, menu_item_x1, menu_item_x2);
@@ -2174,8 +2198,12 @@ void UI_DisplayMenu(void)
     if ((m == MENU_RESET    ||
          m == MENU_MEM_CH   ||
          m == MENU_MEM_NAME ||
+         m == MENU_MY_CALL  ||
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
          m == MENU_SET_CFG  ||
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+         m == MENU_CPY_CFG  ||
+#endif
 #endif
          m == MENU_DEL_CH) && gAskForConfirmation)
     {   // display confirmation

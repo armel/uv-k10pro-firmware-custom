@@ -56,6 +56,11 @@ static bool    gpsProbeOnly;                 // detection while the saved settin
 static bool    gpsSky;                       // an overlay wants GSA + GSV too (GPS Info)
 static char   *gpsSink;                      // GPS_ReadLine: where the next sentence goes
 static uint8_t gpsSinkLen;
+static bool    gpsHwRunning;
+static bool    gpsSerialBorrowed;
+static bool    gpsSerialRestoreHw;
+static uint16_t gpsSerialReadPos;
+static uint32_t gpsSerialBaud;
 
 /* Sentence filters ($PCAS03: GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ANT). The
  * stock only turns GSV off ($PCAS03,1,1,1,0,1,1,1,1*03). Keep just GGA and
@@ -74,22 +79,14 @@ static uint8_t  gpsLineLen;
 static uint8_t  gpsSilence500ms;
 
 
-/* Every UTC offset in use, in quarter hours (Nepal +5:45, Chatham +12:45,
- * Eucla +8:45, Marquesas -9:30, Newfoundland -3:30...). */
-static const int8_t gpsTzQuarters[GPS_TZ_COUNT] = {
-    -48, -44, -40, -38, -36, -32, -28, -24, -20, -16,
-    -14, -12,  -8,  -4,   0,   4,   8,  12,  14,  16,
-     18,  20,  22,  23,  24,  26,  28,  32,  35,  36,
-     38,  40,  42,  44,  48,  51,  52,  56
-};
-
 // ---------------------------------------------------------------------------
-// UART + DMA (same circular-DMA scheme as driver/uart.c, at 9600 baud)
+// UART + DMA (same circular-DMA scheme as driver/uart.c)
 
-static void GPS_HwStart(void)
+/* GNSS and K-plug use the same pins, USART, DMA channel and receive ring.
+ * Keep their hardware setup in one resident copy; only baud and DMA priority
+ * differ. The caller owns module power and its protocol read position. */
+static void GPS_UartStart(uint32_t baud, uint32_t priority)
 {
-    BK4819_K10SetSupply(GPS_POWER_PIN, true);   // power the module
-
     LL_IOP_GRP1_EnableClock(LL_IOP_GRP1_PERIPH_GPIOA);
     LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMA1);
     LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_SYSCFG);
@@ -117,7 +114,7 @@ static void GPS_HwStart(void)
     dma.MemoryOrM2MDstDataSize = LL_DMA_MDATAALIGN_BYTE;
     dma.MemoryOrM2MDstIncMode  = LL_DMA_MEMORY_INCREMENT;
     dma.NbData                 = sizeof(gpsDma);
-    dma.Priority               = LL_DMA_PRIORITY_MEDIUM;
+    dma.Priority               = priority;
     LL_DMA_Init(DMA1, GPS_DMA_CHANNEL, &dma);
     LL_SYSCFG_SetDMARemap(DMA1, GPS_DMA_CHANNEL, LL_SYSCFG_DMA_MAP_USART1_RD);
 
@@ -126,7 +123,7 @@ static void GPS_HwStart(void)
 
     LL_USART_InitTypeDef usart;
     LL_USART_StructInit(&usart);
-    usart.BaudRate          = gpsBauds[gpsBaudIdx];
+    usart.BaudRate          = baud;
     usart.TransferDirection = LL_USART_DIRECTION_TX_RX;
     LL_USART_Init(GPS_USART, &usart);
     /* BRR is set by LL_USART_Init() from LL_RCC_GetSystemClocksFreq() (PCLK1),
@@ -136,12 +133,18 @@ static void GPS_HwStart(void)
      * The earlier manual BRR override, needed while HSE_VALUE was the wrong
      * 24 MHz (clock read as 72), is no longer required. Oversampling 16 (LL). */
     LL_USART_EnableDMAReq_RX(GPS_USART);
+    LL_DMA_EnableChannel(DMA1, GPS_DMA_CHANNEL);
+    LL_USART_Enable(GPS_USART);
+}
 
+static void GPS_HwStart(void)
+{
+    BK4819_K10SetSupply(GPS_POWER_PIN, true);   // power the module
     gpsReadPos = 0;
     gpsLineLen = 0;
     gpsConfigured = false;
-    LL_DMA_EnableChannel(DMA1, GPS_DMA_CHANNEL);
-    LL_USART_Enable(GPS_USART);
+    GPS_UartStart(gpsBauds[gpsBaudIdx], LL_DMA_PRIORITY_MEDIUM);
+    gpsHwRunning = true;
 }
 
 // Blocking send of a short CASIC command (bounded wait, never hangs).
@@ -158,6 +161,84 @@ static void GPS_HwStop(void)
     LL_USART_Disable(GPS_USART);
     LL_DMA_DisableChannel(DMA1, GPS_DMA_CHANNEL);
     BK4819_K10SetSupply(GPS_POWER_PIN, false);  // module off: no current draw
+    gpsHwRunning = false;
+}
+
+/* The overlay K-plug service owns USART1 only while the normal foreground
+ * loop is suspended.  Reuse gpsDma: it is otherwise idle once the module is
+ * powered down, and its 512 bytes are a better ring than allocating another
+ * resident buffer for one app. */
+bool GPS_SerialAcquire(uint32_t baud)
+{
+    if (gpsSerialBorrowed && (baud == 0u || baud == gpsSerialBaud))
+        return true;
+    if (baud == 0u)
+        baud = 38400u;
+
+    if (!gpsSerialBorrowed) {
+        gpsSerialRestoreHw = gpsHwRunning;
+        if (gpsHwRunning)
+            GPS_HwStop();
+        else
+            BK4819_K10SetSupply(GPS_POWER_PIN, false);
+        gpsSerialBorrowed = true;
+    } else {
+        LL_USART_Disable(GPS_USART);
+        LL_DMA_DisableChannel(DMA1, GPS_DMA_CHANNEL);
+    }
+    gpsSerialReadPos = 0u;
+    GPS_UartStart(baud, LL_DMA_PRIORITY_HIGH);
+    gpsSerialBaud = baud;
+    return true;
+}
+
+uint16_t GPS_SerialRead(void *buffer, uint16_t size)
+{
+    if (!gpsSerialBorrowed || buffer == NULL)
+        return 0u;
+    uint8_t *out = buffer;
+    uint16_t count = 0u;
+    uint16_t write = (uint16_t)(sizeof(gpsDma) -
+        LL_DMA_GetDataLength(DMA1, GPS_DMA_CHANNEL));
+    if (write == sizeof(gpsDma))
+        write = 0u;
+    __COMPILER_BARRIER();
+    while (count < size && gpsSerialReadPos != write) {
+        out[count++] = gpsDma[gpsSerialReadPos++];
+        if (gpsSerialReadPos == sizeof(gpsDma))
+            gpsSerialReadPos = 0u;
+    }
+    return count;
+}
+
+bool GPS_SerialWrite(const void *buffer, uint16_t size)
+{
+    if (!gpsSerialBorrowed || (buffer == NULL && size != 0u))
+        return false;
+    const uint8_t *data = buffer;
+    while (size--) {
+        uint32_t timeout = 100000u;
+        while (!LL_USART_IsActiveFlag_TXE(GPS_USART) && --timeout) {}
+        if (timeout == 0u)
+            return false;
+        LL_USART_TransmitData8(GPS_USART, *data++);
+    }
+    uint32_t timeout = 100000u;
+    while (!LL_USART_IsActiveFlag_TC(GPS_USART) && --timeout) {}
+    return timeout != 0u;
+}
+
+void GPS_SerialRelease(void)
+{
+    if (!gpsSerialBorrowed)
+        return;
+    LL_USART_Disable(GPS_USART);
+    LL_DMA_DisableChannel(DMA1, GPS_DMA_CHANNEL);
+    gpsSerialBorrowed = false;
+    gpsSerialBaud = 0u;
+    if (gpsSerialRestoreHw)
+        GPS_HwStart();
+    gpsSerialRestoreHw = false;
 }
 
 static void GPS_ResetData(void)
@@ -173,27 +254,21 @@ static void GPS_ResetData(void)
 }
 
 // ---------------------------------------------------------------------------
-// Settings: 4 bytes at K10_GPS_ADDR = enabled, tz index, dst, format marker.
+// Settings: the record at K10_GPS_ADDR (SETTINGS_FetchGps / SETTINGS_SaveGps).
 
 void GPS_SaveSettings(void)
 {
-    const uint8_t rec[4] = { gGps.enabled, gGps.tz, gGps.dst, K10_GPS_MAGIC };
-    PY25Q16_WriteBuffer(K10_GPS_ADDR, rec, sizeof(rec), false);
+    const gps_settings_t s = { gGps.enabled, gGps.tz, gGps.dst };
+    SETTINGS_SaveGps(&s);
 }
 
 void GPS_Init(void)
 {
-    uint8_t rec[4];
-    PY25Q16_ReadBuffer(K10_GPS_ADDR, rec, sizeof(rec));
-    if (rec[3] == K10_GPS_MAGIC) {
-        gGps.enabled = rec[0] != 0;
-        gGps.tz      = rec[1] < GPS_TZ_COUNT ? rec[1] : GPS_TZ_DEFAULT;
-        gGps.dst     = rec[2] != 0;
-    } else {
-        gGps.enabled = 0;   // off until switched on in the menu (still experimental)
-        gGps.tz      = GPS_TZ_DEFAULT;
-        gGps.dst     = 0;
-    }
+    gps_settings_t s;
+    SETTINGS_FetchGps(&s);
+    gGps.enabled = s.enabled;
+    gGps.tz      = s.tz;
+    gGps.dst     = s.dst;
 
     /* Escape hatch: EXIT held at power-on keeps the GNSS, including the
      * presence probe, off for this session (not saved). */
@@ -556,14 +631,7 @@ void GPS_Tick500ms(void)
 // ---------------------------------------------------------------------------
 // Local time settings (the GpsTZ and GpsDST menus)
 
-void GPS_FormatTz(char *s, uint8_t index)
-{
-    const int8_t q = gpsTzQuarters[index < GPS_TZ_COUNT ? index : GPS_TZ_UTC];
-    const uint8_t a = (uint8_t)(q < 0 ? -q : q);
-    sprintf(s, "UTC%c%02u:%02u", q < 0 ? '-' : '+', a / 4, (a % 4) * 15);
-}
-
 int16_t GPS_TzMinutes(void)
 {
-    return (int16_t)(gpsTzQuarters[gGps.tz < GPS_TZ_COUNT ? gGps.tz : GPS_TZ_UTC] * 15);
+    return SETTINGS_GpsTzMinutes(gGps.tz);
 }

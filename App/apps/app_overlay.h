@@ -188,6 +188,12 @@ typedef struct {
  * called through APP_RunSilentService(). Unknown flags are ignored by older
  * firmware, so the same app remains usable there as an ordinary overlay. */
 #define APP_FLAG_SILENT_SERVICE 0x4000u
+
+/* The keypad of this firmware tree, for the asset generators that name keys
+ * on screen (the key codes are the same on both radios): 1 on the UV-K10 Pro,
+ * whose UP and DOWN keys are LEFT and RIGHT and which has A/B, BAND and V/M;
+ * 0 on the UV-K1, with UP and DOWN and the side keys only. */
+#define APP_KEYPAD_K10 1u
 #define APP_VERSION_LEN   16
 
 /* Shortcut IDs: the value of the header's shortcut field, one per app (the
@@ -201,6 +207,7 @@ typedef struct {
 #define APP_SHORTCUT_SPECTRUM 0x05u
 #define APP_SHORTCUT_APRS     0x06u
 #define APP_SHORTCUT_GPSINFO  0x07u
+#define APP_SHORTCUT_RFLOG    0x09u
 
 /* Optional resident facilities an app may require.  Requirements live in the
  * previously reserved header bytes, so app_header_t remains 64 bytes. */
@@ -217,9 +224,12 @@ typedef struct {
  * the editor and by its target, whose settings cannot be changed without it;
  * earlier firmware refuses both with APP_ERR_CAP. */
 #define APP_CAP_CFG_PROXY     0x00000020u
-/* Serial ports (serial_read / serial_write / serial_ctl, API level 3): the
- * USB-C port; serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
+/* Serial ports (serial_read / serial_write / serial_ctl, API level 3): USB-C
+ * and, on the UV-K10 Pro, the K-plug borrowed temporarily from the GNSS UART;
+ * serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
 #define APP_CAP_SERIAL        0x00000040u
+/* Raw external-Flash service and self-sector query (flash_ctl, API level 5). */
+#define APP_CAP_FLASH_RW      0x00000080u
 
 /* Aligned RAM objects; app_overlay.c pins every serialized field offset. */
 typedef struct {
@@ -330,8 +340,8 @@ uint8_t APP_LaunchOverlayShortcut(uint8_t shortcut);
 /* Cached availability of apps exposed as resident quick actions. */
 bool    APP_OverlayShortcutInstalled(uint8_t shortcut);  /* an app holds this shortcut ID */
 
-/* Same sanitised boot-message callsign exposed to overlay apps. */
-void APP_BootCallsign(char *buf, uint8_t len);
+/* The MyCall station callsign exposed to overlay apps (my_call). */
+void APP_MyCall(char *buf, uint8_t len);
 
 /* Host-tool slot management (external flash only, never brick-critical).
  * Offsets are logical (see the pool above): a read or a write past the header

@@ -37,9 +37,7 @@ enum {
     GPS_STATE_ABSENT    // enabled but no valid NMEA: no module, or module dead
 };
 
-#define GPS_TZ_COUNT 38   // every UTC offset in use, UTC-12:00 .. UTC+14:00
-#define GPS_TZ_UTC   14   // index of UTC+00:00
-#define GPS_TZ_DEFAULT 15 // UTC+01:00
+// GPS_TZ_COUNT, GPS_TZ_UTC and GPS_TZ_DEFAULT: settings.h, with the record.
 
 typedef struct {
     // settings (saved at K10_GPS_ADDR)
@@ -84,11 +82,20 @@ bool GPS_GetPosition(int32_t *lat, int32_t *lon);
 int16_t GPS_ReadLine(char *line, bool sky);
 void GPS_SetSky(bool sky);
 
+/* Temporarily lend USART1 + DMA channel 2 to an overlay app's K-plug serial
+ * port.  This is deliberately not GPS_SetEnabled(false): the saved setting,
+ * live fix and presence-probe state stay untouched.  Acquire powers the GNSS
+ * module down before reconfiguring the shared pins; Release restores the
+ * exact previous hardware-running state.  A zero baud keeps the current rate
+ * when already borrowed, or selects 38400 on the first acquire. */
+bool GPS_SerialAcquire(uint32_t baud);
+uint16_t GPS_SerialRead(void *buffer, uint16_t size);
+bool GPS_SerialWrite(const void *buffer, uint16_t size);
+void GPS_SerialRelease(void);
+
 // Status bar marker: none (GNSS off), filled (fix), or outline (no fix).
 enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_NO_FIX };
 uint8_t GPS_StatusIcon(void);
-
-void GPS_FormatTz(char *s, uint8_t index);  // "UTC+05:45"
 
 /* UTC offset of the GpsTZ menu in minutes, without the GpsDST hour; the
  * GPS INFO action opens the GPS Info app, which reads it through radio_ctl

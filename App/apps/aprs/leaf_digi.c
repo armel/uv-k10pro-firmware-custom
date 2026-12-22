@@ -1,7 +1,8 @@
 /* APRS DIGI page: a WIDE1-1 fill-in digipeater (W1), or WIDE1-1 and WIDE2-1
  * (W12), on the firmware's resident receiver. A valid AX.25 UI frame is
  * eligible when the mode's WIDE hop is its first unused path address; that
- * hop becomes the profile callsign with SSID 3 and the H bit. One frame waits
+ * hop becomes the radio's MyCall callsign with SSID 3 and the H bit (no
+ * MyCall usable in AX.25: Set MyCall, and nothing is relayed). One frame waits
  * at a time, in digi.frame: the page asks the root to send it
  * (APRS_ACT_DIGI_SEND), which leaves the page, sends it with the transport
  * bank's modem and resumes the page. */
@@ -224,25 +225,16 @@ static void draw(const aprs_digi_t *d)
     A->blit_status(); A->blit_full();
 }
 
-/* The profile callsign, or the boot message's when the profile says AUTO.
- * The profile SSID is ignored: the digipeater is always -3. */
+/* The radio's MyCall callsign. The profile SSID is ignored: the digipeater
+ * is always -3. */
 static bool make_own(aprs_digi_t *d)
 {
-    const uint8_t *profile = aprs.w->store.profile;
-    char raw[12];
-    uint32_t magic;
-    memcpy(&magic, profile, sizeof magic);
-    uint8_t n = profile[APRS_PROFILE_CALL_LEN];
-    if (magic == APRS_PROFILE_MAGIC && n && n <= APRS_CALL_MAX) {
-        memcpy(raw, profile + APRS_PROFILE_CALL, n);
-        raw[n] = '\0';
-    } else {
-        aprs.A->boot_callsign(raw, sizeof raw);
-    }
-    n = 0u;
+    char raw[APP_MY_CALL_MAX + 1u];
+    uint8_t n = 0u;
+    aprs.A->my_call(raw, sizeof raw);
     while (raw[n]) {
         const char c = raw[n];
-        if (n >= 6u || !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+        if (n >= APRS_CALL_MAX || !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
             return false;
         d->call[n] = c;
         d->own[n] = (uint8_t)(c << 1);

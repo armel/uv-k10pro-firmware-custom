@@ -11,7 +11,8 @@ the background when the `AprsRx` setting is on and while this app runs. The
 app polls the decoder and browses the log (`aprs_ctl`). Out of the app, the
 firmware's status bar counts the frames received since it was last open and
 still in the log (up to 99, in the key-lock / F / mute / light slot when that
-slot is free). A direct message addressed to the APRS TX profile callsign wakes
+slot is free). A direct message addressed to the station (the radio's `MyCall`, with the
+APRS profile's SSID) wakes
 the backlight and replaces that count with `M`; opening the app clears both.
 The optional resident `AprsAk` setting acknowledges numbered direct messages
 after the channel is clear, without retaining their text in RAM. APRS TX 2.0

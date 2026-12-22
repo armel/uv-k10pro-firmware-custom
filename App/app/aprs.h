@@ -50,8 +50,8 @@ uint8_t APRS_Unread(void);   /* frames logged since APRS RX last polled and stil
                                 the log, 99 at most; 0 without APRS RX installed
                                 (status bar) */
 uint8_t APRS_MessageUnread(void); /* direct messages for us since APRS RX was opened */
-#endif
 void ACTION_Aprs(void);      /* side-key action wrapper, defined in action.c */
+#endif
 
 #else
 

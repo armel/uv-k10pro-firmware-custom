@@ -2,11 +2,14 @@
 #define APPS_APRS_PROFILE_H
 
 /* Mutable APRS station profile.  The paged APRS app owns this fixed layout;
- * its editor and codec consume the same bytes. */
-#define APRS_PROFILE_MAGIC        0x37435041u /* "APC7": path 3 = ARISS */
-#define APRS_PROFILE_LEN          117u
+ * its editor and codec consume the same bytes. The callsign is not in it:
+ * every APRS app uses the radio's MyCall (app_api my_call). */
+#define APRS_PROFILE_MAGIC        0x38435041u /* "APC8": no callsign */
+#define APRS_PROFILE_LEN          110u
 #define APRS_COMMENT_MAX          89u
 #define APRS_POS_DIGITS           13u
+/* An AX.25 address holds six characters, A-Z and 0-9, plus the SSID: a
+ * longer MyCall, or one with a '/', cannot be an APRS source. */
 #define APRS_CALL_MAX             6u
 
 /* Stored path indices are append-only: existing profiles keep their meaning. */
@@ -32,8 +35,8 @@
 #define APRS_APP_NAME              "APRS"
 #define APRS_STORE_ASSET_OFFSET    28u
 #define APRS_STORE_PROFILE         0u
-#define APRS_STORE_CONFIG          117u
-#define APRS_STORE_LEN             122u
+#define APRS_STORE_CONFIG          110u
+#define APRS_STORE_LEN             115u
 
 #define APRS_PROFILE_COMMENT_LEN  4u
 #define APRS_PROFILE_ROUTE        5u  /* path in bits 5:4, SSID in bits 3:0 */
@@ -41,8 +44,6 @@
 #define APRS_PROFILE_HEMI         7u  /* low 2 bits: S/W; high 6: symbol overlay */
 #define APRS_PROFILE_POS          8u
 #define APRS_PROFILE_COMMENT      21u
-#define APRS_PROFILE_CALL_LEN     110u
-#define APRS_PROFILE_CALL         111u
 
 /* Optional APRS symbol-table overlay packed into APRS_PROFILE_HEMI without
  * changing the persistent profile layout. Zero means none, 1..10 are 0..9,
@@ -61,8 +62,7 @@
 #define APRS_HANDOFF_EDIT_RETURN  1u
 
 _Static_assert(APRS_PROFILE_POS + APRS_POS_DIGITS == APRS_PROFILE_COMMENT &&
-               APRS_PROFILE_COMMENT + APRS_COMMENT_MAX == APRS_PROFILE_CALL_LEN &&
-               APRS_PROFILE_CALL + APRS_CALL_MAX == APRS_PROFILE_LEN,
+               APRS_PROFILE_COMMENT + APRS_COMMENT_MAX == APRS_PROFILE_LEN,
                "APRS profile layout must match its declared length");
 _Static_assert(APRS_STORE_CONFIG == APRS_PROFILE_LEN &&
                APRS_STORE_LEN == APRS_PROFILE_LEN + APRS_TX_CFG_LEN,

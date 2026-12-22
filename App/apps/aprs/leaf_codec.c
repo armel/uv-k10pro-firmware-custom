@@ -14,22 +14,17 @@ static bool profile_ok(const uint8_t *p)
     memcpy(&magic,p,sizeof magic);
     if(magic!=APRS_PROFILE_MAGIC || p[APRS_PROFILE_COMMENT_LEN]>APRS_COMMENT_MAX ||
        (p[APRS_PROFILE_ROUTE]>>4)>APRS_PATH_MAX || p[APRS_PROFILE_SYMBOL]>=SYM_COUNT ||
-       (p[APRS_PROFILE_HEMI]>>APRS_OVERLAY_SHIFT)>APRS_OVERLAY_MAX ||
-       p[APRS_PROFILE_CALL_LEN]>APRS_CALL_MAX) return false;
+       (p[APRS_PROFILE_HEMI]>>APRS_OVERLAY_SHIFT)>APRS_OVERLAY_MAX) return false;
     return true;
 }
 
 static uint8_t header(const uint8_t *p)
 {
     uint8_t *f=aprs.w->page.tx.frame;
-    char fallback[12];
-    const char *call=(const char *)(p+APRS_PROFILE_CALL);
-    uint8_t n=p[APRS_PROFILE_CALL_LEN];
-    if(!n){
-        aprs.A->boot_callsign(fallback,sizeof fallback);
-        call=fallback;
-        while(n<sizeof fallback && fallback[n]) n++;
-    }
+    char call[APP_MY_CALL_MAX+1u];
+    uint8_t n=0;
+    aprs.A->my_call(call,sizeof call);       /* the radio's MyCall */
+    while(call[n]) n++;
     if(!n || n>APRS_CALL_MAX){ aprs.tx_result=APRS_TX_RESULT_NO_CALL; return 0u; }
     for(uint8_t i=0;i<n;i++)
         if(!((call[i]>='A'&&call[i]<='Z')||(call[i]>='0'&&call[i]<='9'))){

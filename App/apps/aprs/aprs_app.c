@@ -1,6 +1,7 @@
 /* APRS big-slot root: one loop, no feature loop in a leaf. A/B cycles the
  * three operational screens; BAND opens the modal profile editor, V/M the
- * modal digipeater. */
+ * modal digipeater. The side keys stand for them on the UV-K1, which lacks
+ * them: SIDE1 is A/B, a short SIDE2 press BAND, a long one V/M. */
 #include "aprs_app.h"
 #include "aprs_assets.h"
 
@@ -118,7 +119,7 @@ static bool open_screen(uint8_t screen, uint8_t held, bool resume)
     if (screen >= APRS_SCREEN_COUNT)
         return false;
     if (screen == APRS_SCREEN_TX && !resume)
-        build_frame(APRS_BUILD_BEACON);   /* a bad profile is drawn as NO CALL */
+        build_frame(APRS_BUILD_BEACON);   /* no usable MyCall is drawn as Set MyCall */
     if (!aprs.A->leaf_load(screen_leaf(screen)))
         return false;
     aprs.screen = screen;
@@ -209,10 +210,26 @@ void app_main(const app_api_t *api)
 
     api->backlight_on();
     aprs.previous_key = api->get_key();
+    /* A side key may still be down from a long-press shortcut that launched
+     * the app: it must not count as a press of the app's own. */
+    if (aprs.previous_key == APP_KEY_SIDE1) aprs.previous_key = APP_KEY_K10_AB;
+    aprs.side_hold = APRS_SIDE_LONG;
     if (!open_screen(intent, aprs.previous_key, false)) return;
 
     while (aprs.running) {
-        const uint8_t key = api->get_key();
+        uint8_t key = api->get_key();
+        /* The side keys stand for the UV-K10 Pro keys a UV-K1 lacks: SIDE1
+         * is A/B, SIDE2 is BAND when released within APRS_SIDE_LONG loop
+         * passes, V/M once held that long. */
+        if (key == APP_KEY_SIDE1) key = APP_KEY_K10_AB;
+        else if (key == APP_KEY_SIDE2) {
+            key = APP_KEY_INVALID;
+            if (aprs.side_hold < APRS_SIDE_LONG && ++aprs.side_hold == APRS_SIDE_LONG)
+                key = APP_KEY_K10_VM;
+        } else {
+            if (aprs.side_hold && aprs.side_hold < APRS_SIDE_LONG) key = APP_KEY_K10_BAND;
+            aprs.side_hold = 0u;
+        }
         const bool pressed = key != APP_KEY_INVALID && key != aprs.previous_key;
         if (pressed && !aprs.nav_locked) {
             uint8_t target = APRS_SCREEN_COUNT;

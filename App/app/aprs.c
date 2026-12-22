@@ -206,13 +206,7 @@ static bool     s_message_unread;       /* it has not been opened in APRS RX */
 static uint16_t s_last_n, s_last_fcs;
 static uint32_t s_last_ms;
 
-enum {
-    APRS_OPT_LISTEN = 0x01u,
-    APRS_OPT_ACK    = 0x02u,
-    APRS_OPT_BEACON = 0x04u,
-    APRS_OPT_MASK   = APRS_OPT_LISTEN | APRS_OPT_ACK | APRS_OPT_BEACON,
-};
-static uint8_t s_options;
+static uint8_t s_options;               /* APRS_OPT_* (settings.h) */
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 static void rx_message(const uint8_t *buf, uint16_t n, uint16_t fcs);
@@ -649,29 +643,16 @@ void APRS_Resume(bool rearm_beacon)
     gUpdateStatus = true;                   /* APRS RX may have read the unread frames */
 }
 
-/* Two bytes at K10_APRS_ADDR: packed resident options and format marker. The
- * old A7 record held only AprsRx as byte 0 and is migrated in RAM. */
+/* The resident options (SETTINGS_FetchAprsOptions, K10_APRS_ADDR), then the
+ * newest frames in the log. */
 void APRS_Init(void)
 {
-    uint8_t rec[2];
-    PY25Q16_ReadBuffer(K10_APRS_ADDR, rec, sizeof(rec));
-    if (rec[1] == K10_APRS_MAGIC)
-        s_options = rec[0] & APRS_OPT_MASK;
-    else if (rec[1] == K10_APRS_MAGIC_LEGACY && rec[0] != 0u)
-        s_options = APRS_OPT_LISTEN;
-    else
-        s_options = 0u;
+    s_options = SETTINGS_FetchAprsOptions();
     gAprsAutoListen = (s_options & APRS_OPT_LISTEN) != 0u;
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     tx_init();
 #endif
     log_open();
-}
-
-static void aprs_save_options(void)
-{
-    const uint8_t rec[2] = { s_options, K10_APRS_MAGIC };
-    PY25Q16_WriteBuffer(K10_APRS_ADDR, rec, sizeof(rec), false);
 }
 
 static void aprs_set_option(uint8_t option, bool on)
@@ -681,7 +662,7 @@ static void aprs_set_option(uint8_t option, bool on)
     if (next == s_options)
         return;
     s_options = next;
-    aprs_save_options();
+    SETTINGS_SaveAprsOptions(next);
 }
 
 void APRS_SetAutoListen(bool on)
@@ -1026,36 +1007,22 @@ static bool tx_own_addressee(char out[9])
     uint8_t n = 0, ssid = 0;
     const uint8_t slot = tx_app_slot();
     if (slot < APP_SLOT_COUNT) {
+        /* The SSID is the APRS profile's; the callsign is MyCall. */
         uint8_t prefix[APRS_PROFILE_ROUTE + 1u];
-        uint8_t raw[1u + APRS_CALL_MAX];
-        const uint32_t base = APP_SLOT_BASE(slot) + APP_ASSET_OFFSET +
-                              APRS_STORE_ASSET_OFFSET;
         uint32_t magic;
-        PY25Q16_ReadBuffer(base, prefix, sizeof(prefix));
-        PY25Q16_ReadBuffer(base + APRS_PROFILE_CALL_LEN, raw, sizeof(raw));
+        PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + APP_ASSET_OFFSET +
+                           APRS_STORE_ASSET_OFFSET, prefix, sizeof(prefix));
         memcpy(&magic, prefix, sizeof(magic));
-        if (magic == APRS_PROFILE_MAGIC && raw[0] <= APRS_CALL_MAX) {
+        if (magic == APRS_PROFILE_MAGIC)
             ssid = prefix[APRS_PROFILE_ROUTE] & 15u;
-            for (; n < raw[0]; n++) {
-                const char c = (char)raw[n + 1u];
-                if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
-                    n = 0u;
-                    ssid = 0u;
-                    break;
-                }
-                out[n] = c;
-            }
-        }
     }
-    if (!n) {
-        char call[APRS_CALL_MAX + 1u];
-        APP_BootCallsign(call, sizeof(call));
-        while (n < APRS_CALL_MAX && call[n]) {
-            const char c = call[n];
-            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
-                return false;
-            out[n++] = c;
-        }
+    char call[SETTINGS_MY_CALL_LEN + 1u];
+    APP_MyCall(call, sizeof(call));   /* with a MyCall an app staged */
+    for (; call[n]; n++) {
+        /* An AX.25 source: six characters, no '/' (see APRS_CALL_MAX). */
+        if (n >= APRS_CALL_MAX || call[n] == '/')
+            return false;
+        out[n] = call[n];
     }
     if (!n)
         return false;
@@ -1197,7 +1164,7 @@ static int32_t log_read(uint32_t back, app_aprs_frame_t *out)
     return (int32_t)n;
 }
 
-/* The aprs_ctl service (API levels 5 and 6, APP_APRS_* in app_api.h). */
+/* The aprs_ctl service (API level 5, APP_APRS_* in app_api.h). */
 int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
 {
     switch (op) {

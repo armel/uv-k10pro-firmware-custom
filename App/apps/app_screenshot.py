@@ -511,7 +511,7 @@ class Emu:
         elif name == "af_capture_sample":
             self.tick(0.005)
             self.ret(self.audio_sample())
-        elif name == "boot_callsign":
+        elif name == "my_call":
             buf, n = self.r(0), self.r(1)
             if n:
                 u.mem_write(buf, sc.get("callsign", "F4HWN").encode()[:n - 1] + b"\0")
@@ -555,10 +555,36 @@ class Emu:
         elif name == "mr":
             op, index, out = self.r(0), self.r(1), self.r(2)
             chans, lists = sc.get("channels", []), sc.get("lists", [])
-            if op == 0 and index < len(chans):        # APP_MR_READ
-                freq, label, scan = chans[index]
+            if op in (0, 3) and index < len(chans):   # APP_MR_READ / APP_MR_READ_FULL
+                channel = chans[index]
+                freq, label, scan = channel[:3]
+                settings = channel[3] if len(channel) > 3 else {}
                 if out:
-                    u.mem_write(out, struct.pack("<I", freq) + label.encode()[:10].ljust(12, b"\0"))
+                    if op == 0:
+                        data = struct.pack("<I", freq) + label.encode()[:10].ljust(12, b"\0")
+                    else:
+                        data = bytearray(44)
+                        struct.pack_into("<II", data, 0, freq, settings.get("offset", 0))
+                        data[8] = settings.get("rx_code", 0)
+                        data[9] = settings.get("tx_code", 0)
+                        data[10] = settings.get("rx_codetype", 0)
+                        data[11] = settings.get("tx_codetype", 0)
+                        data[12] = settings.get("modulation", 0)
+                        data[13] = settings.get("offset_direction", 0)
+                        data[14] = settings.get("tx_lock", 0)
+                        data[15] = settings.get("busy_channel_lock", 0)
+                        data[16] = settings.get("output_power", 0)
+                        data[17] = settings.get("bandwidth", 0)
+                        data[18] = settings.get("reverse", 0)
+                        data[19] = settings.get("dtmf_ptt_id", 0)
+                        data[20] = settings.get("dtmf_decode", 0)
+                        data[21] = settings.get("step", 0)
+                        data[22] = settings.get("scrambler", 0)
+                        data[23] = settings.get("band", 0)
+                        data[24] = scan
+                        data[25] = settings.get("compander", 0)
+                        data[26:42] = label.encode()[:15].ljust(16, b"\0")
+                    u.mem_write(out, bytes(data))
                 self.ret(scan)
             elif op == 1 and 1 <= index <= len(lists):  # APP_MR_LIST_NAME
                 label = lists[index - 1].encode()[:4]
@@ -599,6 +625,26 @@ class Emu:
                 self.ret(len(line))
             else:
                 self.ret(0)
+        elif name == "rflog_ctl" and "rflog" in sc:
+            # The scenario's RX/TX log, oldest first, the slot being the index:
+            # STATE, then OLDER (from APP_RFLOG_HEAD: the newest) and NEWER.
+            op, arg, out = self.r(0), self.r(1), self.r(2)
+            log = sc["rflog"]
+            if op == 0:                               # APP_RFLOG_STATE: on, traffic
+                self.ret(3 if log else 1)
+            elif op in (1, 2):
+                s = (len(log) - 1 if arg == 0xFFFF else arg - 1) if op == 1 else arg + 1
+                if out and 0 <= s < len(log):
+                    freq, dur, chan, flags, meter, batt, label = log[s]
+                    number = 0xFFFF if flags & 0x08 else \
+                        sum(1 for e in log[s + 1:] if not e[3] & 0x08)
+                    u.mem_write(out, struct.pack("<IHHBBBBH11s3x", freq, dur, chan, flags, meter,
+                                                 batt, 0, number, label.encode()[:10]))
+                    self.ret(s)
+                else:
+                    self.ret(-1)
+            else:
+                self.ret(0)
         elif name in ("led", "backlight_on", "backlight_update", "battery_sample", "set_agc",
                       "set_af", "audio_path", "prepare_tone", "tones_off_rx", "cfg_save",
                       "audio_scope", "tx_set_params", "tx_tone", "tx_mute", "tx_end",
@@ -633,7 +679,7 @@ class Emu:
 def aprs_home(lat_d, lat_m100, lon_d, lon_m100, hemi=0):
     """APRS TX profile prefix as APRS Edit saves it (aprs_profile.h)."""
     digits = [int(c) for c in f"{lat_d:02d}{lat_m100:04d}{lon_d:03d}{lon_m100:04d}"]
-    return struct.pack("<I", 0x37435041) + bytes([0, 0, 0, hemi]) + bytes(digits)
+    return struct.pack("<I", 0x38435041) + bytes([0, 0, 0, hemi]) + bytes(digits)
 
 
 def fox_rssi(t, rng, f=None):
@@ -1061,6 +1107,18 @@ SCENARIOS = {
                            keys=presses(800, "F") + [(1100, 22, 120)] + presses(2200, "5", "8", "5"),
                            app_hooks={"si_cmd": si4732_cmd}),
     # A few memory channels in three scan lists, for the mr service.
+    # A morning's RX/TX log, newest at the top: (frequency in 10 Hz, seconds,
+    # channel or 0xFFFF for the VFO, flags TX 0x01 / session 0x08, S-meter or
+    # power, battery centivolts above 6 V, channel name).
+    "rflog": dict(shots=[("main", 1500)],
+                  rflog=[(14550000, 0, 0xFFFF, 0x08, 0, 0xFF, ""),
+                         (44600625, 3, 40, 0, 4, 190, "PMR 1"),
+                         (14550000, 15, 0xFFFF, 0x01, 6, 186, ""),
+                         (14480000, 1, 12, 0, 5, 186, "APRS"),
+                         (43350000, 5, 0xFFFF, 0, 3, 185, ""),
+                         (14577500, 23, 3, 0, 7, 184, "PARIS R7"),
+                         (14517500, 8, 3, 0x01, 7, 182, "PARIS R7"),
+                         (14577500, 12, 3, 0, 19, 182, "PARIS R7")]),
     "channelbook": dict(shots=[("main", 1500)], lists=["2M", "70CM", "PMR"],
                         channels=[(14550000, "CALL 2M", 1), (14565000, "R2 RELAIS", 1),
                                   (14480000, "APRS", 1), (14580000, "ISS", 1),

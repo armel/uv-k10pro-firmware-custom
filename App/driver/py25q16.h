@@ -26,6 +26,9 @@ void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append);
 void PY25Q16_SectorErase(uint32_t Address);
+/* Resolve a logical configuration address through the active Multiconfig bank.
+ * Addresses in the shared region are returned unchanged. */
+uint32_t PY25Q16_MapAddress(uint32_t Address);
 
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)
 /* Raw read by physical address, bypassing the active config-bank mapping. */
@@ -36,12 +39,15 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
     defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 /* Full external-flash access by TRUE physical address, bypassing the active
  * config-bank mapping (BankMap) and the sector cache. Backs the host
- * dump/restore UART commands and cable AirCopy, so the whole chip image can be
- * captured and every non-calibration sector can be rewritten regardless of
- * which config bank is currently selected. Callers protect calibration. */
+ * dump/restore UART commands and the overlay flash service, so the whole chip
+ * image can be captured and eligible sectors can be rewritten regardless of
+ * which config bank is currently selected. Callers protect reserved zones. */
 
-/* Total capacity of the external SPI flash (UV-K10 Pro: BY25Q32ES, 4 MiB). */
+/* Total capacity of the external SPI flash. The UV-K10 Pro default is the
+ * 4 MiB BY25Q32ES; a UV-K1 firmware port overrides this with its 2 MiB part. */
+#ifndef PY25Q16_TOTAL_SIZE
 #define PY25Q16_TOTAL_SIZE  0x00400000u
+#endif
 
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u

@@ -78,10 +78,13 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // UV-K10 Pro keypad mapping profile         0x00A18A -> 0x00A18B
 
     // UV-K10 Pro resident APRS options + format marker (K10_APRS_ADDR,
-    // app/aprs.c). Mapped on its own so the BatCal record right before it
-    // (0x00A18B -> 0x00A18E) stays out of the view, while CHIRP and AirCopy
-    // carry the APRS options with the settings.
-    _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A190),
+    // app/aprs.c) 0x00A18E -> 0x00A190, the MyCall station callsign
+    // (SETTINGS_MY_CALL_ADDR) 0x00A190 -> 0x00A19A, then RfLog + format
+    // marker (SETTINGS_RF_LOG_ADDR) 0x00A19A -> 0x00A19C. Mapped on their own
+    // so the BatCal record right before them (0x00A18B -> 0x00A18E) stays out
+    // of the view. CHIRP (its K10 driver uploads through 0x00A1A0) and
+    // AirCopy (its settings block at 0x00A180) carry them.
+    _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A19C),
 
     // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
     // holds the stock VFOs). Keep this historical 512-byte read window for old
@@ -194,6 +197,11 @@ HIT:
 
     if (End_out && HOLE_ADDR != p->PY25Q16_Addr)
     {
-        *End_out = (Size == Rem);
+        // A write that ends a mapping may erase the rest of its sector only
+        // when the mapping ends with that sector. The settings mapping ends
+        // at 0x00A18B, and BatCal, the APRS options and MyCall follow it in
+        // the same sector: a CHIRP block ending there must keep them.
+        *End_out = (Size == Rem) &&
+                   ((p->PY25Q16_Addr + p->Size) & 0xFFFu) == 0u;
     }
 }

@@ -1,4 +1,6 @@
-/* APRS Edit - companion editor for APRS TX's mutable beacon profile.
+/* APRS Edit - companion editor for APRS TX's mutable beacon profile, and for
+ * the radio's MyCall callsign (the Call line), written by my_call_set when
+ * its edit is confirmed.
  *
  * The profile is edited in place: opening a field snapshots the whole block,
  * EXIT restores the snapshot and MENU keeps the edit. The index and the editor
@@ -14,7 +16,7 @@
 #define T_MODE_UP             EDIT_T_MODE_UP
 #define T_MODE_LO             EDIT_T_MODE_LO
 #define T_MODE_NUM            EDIT_T_MODE_NUM
-#define T_AUTO                EDIT_T_AUTO
+#define T_NOCALL              EDIT_T_NOCALL
 #define T_INVALID             EDIT_T_INVALID
 #define T_MISSING1            EDIT_T_MISSING1
 #define T_MISSING2            EDIT_T_MISSING2
@@ -78,7 +80,7 @@ typedef struct EDIT_STATE_ALIAS {
 #ifndef APRS_BIG_APP
     char *custom;
 #endif
-    char *text;                  /* callsign or comment inside the profile */
+    char *text;                  /* MyCall's buffer, or the profile's comment */
     uint8_t len, cursor;
 #ifndef APRS_BIG_APP
     uint8_t custom_len, custom_cursor;
@@ -95,8 +97,10 @@ typedef struct EDIT_STATE_ALIAS {
 _Static_assert(sizeof(edit_state_t) <= APRS_LEAF_STATE_MAX,
                "APRS Edit state exceeds the shared leaf slot");
 #define g APRS_LEAF_STATE(edit_state_t)
+#define CALL_BUF (aprs.w->page.edit.call)   /* seen by both edit leaves */
 #else
 static edit_state_t g;
+static char CALL_BUF[APP_MY_CALL_MAX + 1u];
 #endif
 #undef EDIT_STATE_ALIAS
 
@@ -160,13 +164,20 @@ static bool is_text(void)
     return g.item == ITEM_CALL || g.item == ITEM_COMMENT;
 }
 
-/* Point the text editor at the selected item's characters (the comment for
- * every item but the callsign) and load their length. */
+/* Point the text editor at the selected item's characters, MyCall (reread)
+ * for the callsign, the profile's comment for every other item, and load
+ * their length. */
 static void select_text(void)
 {
-    const bool call = g.item == ITEM_CALL;
-    g.text = (char *)g.profile + (call ? APRS_PROFILE_CALL : APRS_PROFILE_COMMENT);
-    g.len = g.profile[call ? APRS_PROFILE_CALL_LEN : APRS_PROFILE_COMMENT_LEN];
+    if (g.item == ITEM_CALL) {
+        g.A->my_call(CALL_BUF, APP_MY_CALL_MAX + 1u);
+        g.text = CALL_BUF;
+        g.len = 0u;
+        while (g.text[g.len]) g.len++;
+    } else {
+        g.text = (char *)g.profile + APRS_PROFILE_COMMENT;
+        g.len = g.profile[APRS_PROFILE_COMMENT_LEN];
+    }
 }
 #endif
 
@@ -275,21 +286,26 @@ static void draw_text(void)
     }
 }
 
-/* A row of len characters centred on line 2 of the pane. The character under
- * the cursor is redrawn in bold; a cursor at len is an insertion mark below
- * the next cell; NO_CURSOR shows none. */
+/* The cursor at x, once its row is drawn: the character there again, in bold;
+ * an insertion mark on a space or past the end (NUL). */
+static void draw_cursor(char c, uint8_t x, uint8_t line)
+{
+    if (c > ' ') {
+        const char one[2] = { c, '\0' };
+        g.A->print_bold(one, x, 0u, line);
+        return;
+    }
+    const int16_t y = (int16_t)(line * 8u + 7u);
+    g.A->draw_line(g.A->fb, x, y, (int16_t)(x + 5), y, true);
+}
+
+/* A row of len characters and their NUL, centred on line 2 of the pane, with
+ * the cursor on one of them or at len; NO_CURSOR shows none. */
 static void draw_row(const char *row, uint8_t len, uint8_t cursor)
 {
-    char one[2];
     const uint8_t start = (uint8_t)(PANE_X + (PANE_W - len * 7u) / 2u);
-    const uint8_t x = (uint8_t)(start + cursor * 7u);
     g.A->print_normal(row, start, 0u, 2u);
-    if (cursor < len) {
-        one[0] = row[cursor]; one[1] = '\0';
-        g.A->print_bold(one, x, 0u, 2u);
-    } else if (cursor == len) {
-        g.A->draw_line(g.A->fb, x, 23, (int16_t)(x + 5), 23, true);
-    }
+    if (cursor <= len) draw_cursor(row[cursor], (uint8_t)(start + cursor * 7u), 2u);
 }
 
 static void draw_coord(uint8_t first, uint8_t count, char hemisphere, bool edit)
@@ -310,10 +326,10 @@ static void draw_comment(bool edit)
 {
     draw_text();
     if (!edit) return;
-    uint8_t line = 0u, col = text_cursor();
+    const uint8_t cursor = text_cursor();
+    uint8_t line = 0u, col = cursor;
     while (col >= EDIT_CHARS) { col -= EDIT_CHARS; line++; }
-    const int16_t x = (int16_t)(PANE_X + col * 7u), y = (int16_t)(line * 8u + 7u);
-    g.A->draw_line(g.A->fb, x, y, (int16_t)(x + 5), y, true);
+    draw_cursor(cursor < g.len ? g.text[cursor] : '\0', (uint8_t)(PANE_X + col * 7u), line);
     draw_ratio(g.len, COMMENT_LIMIT, RATIO_LEFT_X);   /* level with the mode capsule */
 }
 
@@ -326,7 +342,7 @@ static void draw_field(const char *assets)
     const bool edit = g.screen != SCREEN_INDEX;
     draw_menu(assets);
     if (g.item == ITEM_CALL) {
-        if (!g.len) pane(assets + T_AUTO, 2u, false);
+        if (!g.len) pane(assets + T_NOCALL, 2u, false);
         else {
             memcpy(value, g.text, g.len); value[g.len] = '\0';
             draw_row(value, g.len, edit ? text_cursor() : NO_CURSOR);
@@ -429,11 +445,11 @@ static void commit_pending(void)
     g.pending = false; g.pending_key = APP_KEY_INVALID; g.cycle = 0u; g.pending_ticks = 0u;
 }
 
-/* The profile pads both texts with spaces and stores their length apart, so
- * the editor never writes a terminator. */
+/* Both texts keep their length apart, so the editor never writes a
+ * terminator. */
 static bool insert_char(char c)
 {
-    if (g.len >= (g.item == ITEM_CALL ? APRS_CALL_MAX : COMMENT_LIMIT)) return false;
+    if (g.len >= (g.item == ITEM_CALL ? APP_MY_CALL_MAX : COMMENT_LIMIT)) return false;
     for (uint8_t i = g.len; i > g.cursor; i--) g.text[i] = g.text[i - 1u];
     g.text[g.cursor++] = c; g.len++;
     return true;
@@ -497,9 +513,10 @@ static void commit_editor(void)
     commit_pending();
     g.bad = (g.item == ITEM_LAT || g.item == ITEM_LON) && !position_ok();
     if (g.bad) return;
-    if (is_text())
-        g.profile[g.item == ITEM_CALL ? APRS_PROFILE_CALL_LEN : APRS_PROFILE_COMMENT_LEN] = g.len;
+    if (g.item == ITEM_CALL) g.A->my_call_set(g.text, g.len);
+    else if (is_text()) g.profile[APRS_PROFILE_COMMENT_LEN] = g.len;
     g.screen = SCREEN_INDEX;
+    select_text();   /* MyCall as stored: my_call_set drops what it refuses */
     /* Each field confirmed is staged: kept across a switch-off, and an EXIT
      * after none saves nothing. */
 #ifdef APRS_BIG_APP
@@ -611,6 +628,7 @@ static void edit_key(uint8_t key)
     else if (key == APP_KEY_EXIT) {
         commit_pending(); memcpy(g.profile, g.backup, APRS_PROFILE_LEN);
         g.screen = SCREEN_INDEX;
+        select_text();   /* drop an unconfirmed callsign */
     } else if (is_text()) text_key(key);
     else value_key(key);
 }
@@ -652,14 +670,9 @@ void app_main(const app_api_t *api)
     memcpy(&magic, block, sizeof(magic));
     g.missing = magic != APRS_PROFILE_MAGIC ||
                 block[APRS_PROFILE_COMMENT_LEN] > APRS_COMMENT_MAX ||
-                block[APRS_PROFILE_CALL_LEN] > APRS_CALL_MAX ||
                 (block[APRS_PROFILE_ROUTE] >> 4) > PATH_MAX ||
                 block[APRS_PROFILE_SYMBOL] >= SYM_COUNT ||
                 block[APRS_PROFILE_HEMI] > 3u || !position_ok();
-    for (uint8_t i = 0u; !g.missing && i < block[APRS_PROFILE_CALL_LEN]; i++) {
-        const uint8_t c = block[APRS_PROFILE_CALL + i];
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) g.missing = true;
-    }
     api->backlight_on();
     while (g.running) {
         if (g.dirty) { g.dirty = false; draw(); }
@@ -699,15 +712,10 @@ static void edit_enter(uint8_t held_key, bool resume)
     memcpy(&magic, g.profile, sizeof magic);
     g.missing = magic != APRS_PROFILE_MAGIC ||
                 g.profile[APRS_PROFILE_COMMENT_LEN] > APRS_COMMENT_MAX ||
-                g.profile[APRS_PROFILE_CALL_LEN] > APRS_CALL_MAX ||
                 (g.profile[APRS_PROFILE_ROUTE] >> 4) > PATH_MAX ||
                 g.profile[APRS_PROFILE_SYMBOL] >= SYM_COUNT ||
                 (g.profile[APRS_PROFILE_HEMI] >> APRS_OVERLAY_SHIFT) > APRS_OVERLAY_MAX ||
                 !position_ok();
-    for (uint8_t i = 0u; !g.missing && i < g.profile[APRS_PROFILE_CALL_LEN]; i++) {
-        const uint8_t c = g.profile[APRS_PROFILE_CALL + i];
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) g.missing = true;
-    }
     select_text();
     g.A->backlight_on();
     aprs.nav_locked = false;

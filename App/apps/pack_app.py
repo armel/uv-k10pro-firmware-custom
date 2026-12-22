@@ -77,6 +77,7 @@ SHORTCUTS = {
     "spectrum": cdefine("app_overlay.h", "APP_SHORTCUT_SPECTRUM"),
     "aprs": cdefine("app_overlay.h", "APP_SHORTCUT_APRS"),
     "gpsinfo": cdefine("app_overlay.h", "APP_SHORTCUT_GPSINFO"),
+    "rflog": cdefine("app_overlay.h", "APP_SHORTCUT_RFLOG"),
 }
 CAPABILITIES = {
     "fm": cdefine("app_overlay.h", "APP_CAP_FM"),
@@ -84,6 +85,7 @@ CAPABILITIES = {
     "sysinfo": cdefine("app_overlay.h", "APP_CAP_SYSINFO"),
     "cfgproxy": cdefine("app_overlay.h", "APP_CAP_CFG_PROXY"),
     "serial": cdefine("app_overlay.h", "APP_CAP_SERIAL"),
+    "flashrw": cdefine("app_overlay.h", "APP_CAP_FLASH_RW"),
 }
 
 def field(s: str, n: int) -> bytes:

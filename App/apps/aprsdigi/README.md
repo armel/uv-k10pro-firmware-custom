@@ -32,21 +32,18 @@ polls preserve APRS RX's unread-frame and direct-message badges.
 
 ## Requirements
 
-- Fusion firmware with overlay ABI 1, API level 5, resident APRS support and
-  the configuration-proxy capability;
-- a callsign set in APRS Edit, or a plain 1-6 character callsign in
-  boot-message line 1;
+- Fusion firmware with overlay ABI 1, API level 5 and resident APRS support;
+- a plain 1-6 character callsign in the radio's `MyCall` setting (Radio menu,
+  or the APRS Edit `Call` line). Without one the state capsule reads
+  `Set MyCall` and nothing is relayed;
 - FM on the selected VFO;
 - a non-zero squelch setting. The channel must remain squelch-closed for a
   randomized 100-227 ms before transmission. A pending frame is dropped after
   3 seconds. Hearing the same logical packet from another digipeater during
   that wait cancels the queued copy.
 
-The digipeater identifies as the APRS profile callsign with SSID `-3`: it reads
-the profile owned by the big `APRS` app through the configuration proxy, as
-GeoNav does. When that callsign is `AUTO`, or APRS is not installed, the
-boot-message callsign is used instead. The profile SSID is ignored, so the
-digipeater never shares the beacon's address. EXIT stops it.
+The digipeater identifies as the radio's `MyCall` callsign with SSID `-3`, so
+it never shares the beacon's address. It does not need the `APRS` app. EXIT stops it.
 The screen shows accepted AX.25 UI frames (`RX`) and transmitted frames (`DIGI`)
 on its second row, then logical duplicates (`DUP`) and all other drops (`DROP`)
 on its third row. A dotted separator and the large receive frequency match the

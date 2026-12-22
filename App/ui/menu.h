@@ -143,14 +143,15 @@ enum
     #ifdef ENABLE_FEAT_F4HWN_VOL
         MENU_SET_VOL,
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         MENU_SET_KEY,
-    #endif
     #ifdef ENABLE_NOAA
         MENU_NOAA_S,
     #endif
     #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         MENU_SET_CFG,
+        #ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+        MENU_CPY_CFG,
+        #endif
     #endif
     #ifdef ENABLE_FEAT_F4HWN_AUDIO
         MENU_SET_AUD,
@@ -186,7 +187,13 @@ enum
     // Resident APRS services. Appended to keep existing ids stable.
     MENU_APRS,
     MENU_APRS_ACK,
-    MENU_APRS_BCN
+    MENU_APRS_BCN,
+    // Station callsign read by the apps. Appended to keep existing ids stable.
+    MENU_MY_CALL,
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    // RX/TX logging on/off. Appended to keep existing ids stable.
+    MENU_RF_LOG,
+#endif
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
@@ -201,9 +208,7 @@ enum {
     CAT_AUDIO,
     CAT_RADIO,
     CAT_DTMF,
-#ifdef ENABLE_FEAT_K10_GPS
     CAT_GPS,
-#endif
     CAT_SERVICE,   // menu cache : n'apparait que si gF_LOCK
     CAT_ALL,       // liste plate complete, ordre et numeros d'origine
     CAT_COUNT
@@ -259,9 +264,7 @@ extern const char            gSubMenu_D_RSP[4][11];
     #ifdef ENABLE_FEAT_F4HWN_NARROWER
         extern const char    gSubMenu_SET_NFM[2][9];
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         extern const char    gSubMenu_SET_KEY[5][9];
-    #endif
     #ifdef ENABLE_FEAT_F4HWN_AUDIO
         extern const char    gSubMenu_SET_AUD_FM[5][6];
         extern const char    gSubMenu_SET_AUD_AM[3][6];
@@ -309,6 +312,9 @@ extern int               edit_index;
 extern bool              edit_is_uppercase;
 
 void UI_DisplayMenu(void);
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+extern uint8_t gCpyCfgProgress;   // CpyCfg gauge, 0..64 px; 16 steps of 4 (one per 4 KiB sector)
+#endif
 int UI_MENU_GetCurrentMenuId();
 uint8_t UI_MENU_GetMenuIdx(uint8_t id);
 uint8_t UI_MENU_GetViewIndex(uint8_t position);

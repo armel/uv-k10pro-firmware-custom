@@ -70,6 +70,8 @@
 #define MB_K10_CAL_SECTOR_SPAN   0x00001000u
 #define MB_K10_CAL_STAGE_BASE    0x000B0000u
 #define MB_K10_CAL_MARKER_BASE   0x000B1000u
+/* Cache-safe read/modify/write workspace used by service overlay apps. */
+#define MB_APP_PATCH_SCRATCH_BASE 0x000B2000u
 
 /* Natural word alignment avoids bytewise field accesses. The on-flash layout
  * is pinned by the size/offset assertions in mb_flash.c. */
@@ -197,6 +199,7 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
 /*   0x020000  K10 factory calibration (protected; dedicated restore only)   */
 /*   0x0B0000  calibration restore staging + recovery marker (8 KiB)          */
+/*   0x0B2000  service-overlay Flash workspace (4 KiB)                        */
 /*   0x0DE000  APRS RX log (8 KiB, app/aprs.c)                                */
 /*   0x0E0000  32 big overlay-app slots (512 KiB, apps/app_overlay.h)         */
 /*   0x160000  offline GPS maps (640 KiB), through 0x1FFFFF                   */
@@ -290,12 +293,18 @@ uint8_t MB_SetActiveBank(uint8_t bank);
  * External flash only, never brick-critical. */
 uint8_t MB_BankErase(uint8_t bank);
 
+/* Copy a whole config bank onto another (CpyCfg): erase the destination, copy
+ * it page by page (erased pages are skipped), then compare both CRC-32s.
+ * External flash only, never brick-critical; the caller refuses the active
+ * bank as destination and saves pending settings first. progress may be NULL. */
+typedef void (*mb_progress_fn)(uint32_t done, uint32_t total);
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+uint8_t MB_BankCopy(uint8_t src, uint8_t dst, mb_progress_fn progress);
+#endif
+
 /* -------------------------------------------------------------------------- */
 /* Slot 0 self-backup (base firmware).                                        */
 /* -------------------------------------------------------------------------- */
-
-/* Progress callback for the (slow) slot-0 self-backup; may be NULL. */
-typedef void (*mb_progress_fn)(uint32_t done, uint32_t total);
 
 /* Does the running internal firmware carry the DECLARED identity of `slot`
  * (CRC32 over image_size == the slot header's image_crc32)? This checks the

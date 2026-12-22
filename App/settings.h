@@ -198,10 +198,8 @@ typedef struct {
     uint8_t               SQUELCH_LEVEL;
     uint8_t               TX_TIMEOUT_TIMER;
     bool                  KEY_LOCK;
-#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-    bool                  MENU_LOCK;
-    uint8_t               SET_KEY;
-#endif
+    bool                  MENU_LOCK;   // RescueOps; kept in every edition
+    uint8_t               SET_KEY;     // RescueOps power-on key (SetKey menu)
     bool                  VOX_SWITCH;
     uint8_t               VOX_LEVEL;
 #ifdef ENABLE_VOICE
@@ -375,6 +373,16 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
 // marker at 0xA186..0xA189 (app/gps.c). Kept outside gEeprom like the above.
 #define K10_GPS_ADDR          0x00A186u
 #define K10_GPS_MAGIC         0x5Bu   // 0x5A records (GPS on by default) are reset to off
+#define GPS_TZ_COUNT          38      // every UTC offset in use, UTC-12:00 .. UTC+14:00
+#define GPS_TZ_UTC            14      // index of UTC+00:00
+#define GPS_TZ_DEFAULT        15      // UTC+01:00
+// Every edition reads and writes the record, so the GPS menus, N/A without
+// ENABLE_FEAT_K10_GPS, keep their values for a later compatible build.
+typedef struct { uint8_t enabled, tz, dst; } gps_settings_t;
+void    SETTINGS_FetchGps(gps_settings_t *gps);     // defaults (off, UTC+01:00) without the marker
+void    SETTINGS_SaveGps(const gps_settings_t *gps);
+void    SETTINGS_FormatGpsTz(char *s, uint8_t tz);  // "UTC+05:45"
+int16_t SETTINGS_GpsTzMinutes(uint8_t tz);          // UTC offset, without the GpsDST hour
 
 // UV-K10 Pro keypad mapping profile.  Kept outside gEeprom so the overlay
 // ABI/layout remains unchanged.  Unknown/erased values fall back to K1.
@@ -390,6 +398,7 @@ void SETTINGS_K10SaveKeypadMap(void);
 // here and overrides the factory one. The EEPROM window and AirCopy do not
 // map it: it belongs to this radio. "Reset All" erases it (factory value).
 #define K10_BATCAL_ADDR       0x00A18Bu
+#define K10_BATCAL_SIZE       3u    // divisor (u16) + marker
 #define K10_BATCAL_MAGIC      0xBCu
 
 // Resident APRS options (app/aprs.c): packed flags and a format marker at
@@ -399,5 +408,43 @@ void SETTINGS_K10SaveKeypadMap(void);
 #define K10_APRS_ADDR         0x00A18Eu
 #define K10_APRS_MAGIC_LEGACY 0xA7u
 #define K10_APRS_MAGIC        0xA8u
+#define APRS_OPT_LISTEN       0x01u   // AprsRx
+#define APRS_OPT_ACK          0x02u   // AprsAk
+#define APRS_OPT_BEACON       0x04u   // AprsBn
+#define APRS_OPT_MASK         0x07u
+uint8_t SETTINGS_FetchAprsOptions(void);        // APRS_OPT_* flags; 0 without the marker
+void    SETTINGS_SaveAprsOptions(uint8_t options);
+// The options act only with the APRS service and the overlay apps that show
+// and send its frames (Fusion). Every edition has the three menus all the
+// same: elsewhere they read N/A and keep their values for a compatible build.
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+#define APRS_OPTIONS_AVAILABLE 1
+#endif
+
+// Station callsign (MyCall menu): up to 10 characters at 0xA190..0xA199,
+// A-Z, 0-9 and '/', NUL-padded. Erased or empty means no callsign. Overlay
+// apps read it through my_call, and every editor (this menu, APRS Edit, CW
+// Mem Edit through my_call_set) writes it here. The EEPROM view maps it with
+// the APRS record, so CHIRP and AirCopy carry it. When it is empty the
+// MyCall menu shows NONE, and the apps and the Fox label "Set MyCall".
+#define SETTINGS_MY_CALL_ADDR 0x00A190u
+#define SETTINGS_MY_CALL_LEN  10u
+void SETTINGS_FetchMyCall(char *call);      // call[SETTINGS_MY_CALL_LEN + 1]
+void SETTINGS_SaveMyCall(const char *call); // SETTINGS_MY_CALL_LEN characters
+// Keeps A-Z (lowercase upper-cased), 0-9 and '/' of call[0..LEN), packed,
+// then NUL-pads call[] through call[LEN]: call[SETTINGS_MY_CALL_LEN + 1].
+void SETTINGS_CleanMyCall(char *call);
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+// RF Log (RfLog menu): RX/TX logging on or off, and a format marker, at
+// 0xA19A..0xA19B, right after MyCall. Off when the marker is missing (a new
+// radio, "Reset All"). The EEPROM view maps it with MyCall, so CHIRP and
+// AirCopy carry it. The RF LOG action opens the RF Log app, which shows the
+// log whatever this setting.
+#define SETTINGS_RF_LOG_ADDR  0x00A19Au
+#define SETTINGS_RF_LOG_MAGIC 0xC1u
+bool SETTINGS_FetchRfLog(void);
+void SETTINGS_SaveRfLog(bool on);
+#endif
 
 #endif

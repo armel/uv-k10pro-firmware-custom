@@ -66,16 +66,18 @@ for everyday use and is the base inherited by the specialized editions. It inclu
 - broadcast FM radio and VOX,
 - [UV Studio](https://armel.github.io/uvstudio/) with integrated K5Viewer screen mirroring, screenshots and remote keyboard control,
 - advanced RX audio profiles and Audio Scope,
-- automatic RX/TX activity logging with RF Log,
+- RX/TX activity logging (`RfLog`), shown by the RF Log app,
 - Full Watch across VFO A, VFO B and up to two priority channels,
 - Multiboot with one protected Main backup and four user firmware slots,
+- full external-Flash backup, restore and factory reset with UV Studio (the
+  calibration sector is never erased or written),
 - independent Multiconfig banks, switchable at runtime through `SetCfg`.
 
 Fusion also includes the overlay-apps platform: applications are loaded from
-external Flash and run in a 4 KiB RAM overlay. The additional presets are:
-
-- **Service**, which adds AirCopy, BEAM and external-Flash service operations.
-- **Custom**, a manually configured build based directly on the hidden technical default.
+external Flash and run in a 4 KiB RAM overlay. AirCopy is now one of those apps,
+so its UI and transfer protocol consume no permanent firmware space. **Custom**
+remains available as a manually configured build based directly on the hidden
+technical default.
 
 ### Multiboot and Multiconfig
 
@@ -107,6 +109,14 @@ redefine the default configuration bank of a firmware slot: selecting a
 firmware through Multiboot always restores the natural association between the
 selected slot and its bank (`Main` to `CFG M`, or slot `N` to `CFG N`). Select
 another bank with `SetCfg` again after switching firmware if required.
+
+The optional `CpyCfg` menu (`-DENABLE_FEAT_F4HWN_CPY_CFG=ON`, off in the
+release builds), just after `SetCfg`, copies the active bank onto another one:
+`M TO C2` copies `CFG M` onto `CFG 2`, and only the other banks are offered.
+After the same confirmation, a gauge under the choice follows the copy, which
+is then checked by CRC, and the menu stays on `CpyCfg`. The active bank stays
+selected; the copy replaces everything the destination held. As with `SetCfg`,
+a bank is only useful to a firmware whose configuration layout it matches.
 
 ### Full Watch
 
@@ -145,14 +155,14 @@ app at the next power-on, with the settings the app had saved, as if launched
 from the Apps menu: `EXIT` then comes back to the menu. A setting reaches the
 flash at most 2 seconds after its key, so one changed just before switching
 off can be lost. Each run of an app has room for at least 25 of these saves
-(4 in APRS Edit and CW Mem Edit, which write the large settings of another
+(4 in APRS EDIT and CW Mem Edit, which write the large settings of another
 app); past that, the run's later changes are kept only when
 leaving with `EXIT`, and switching off resumes on the last one saved. To start on the
 main screen instead, hold `EXIT` while switching the radio on. A newly flashed
 firmware always starts on the main screen, so that UV Studio can write its
 assets.
 
-Fusion stores applications from the current collection of 52 in a 1.5 MiB pool
+Fusion stores applications from the current collection of 53 in a 1.5 MiB pool
 of external Flash, in pages of 4 KiB: each app takes a header page (with its
 first assets) and as many pages as its code, its further assets and its record
 log need, up to 192 apps, with no fixed slot size and nothing to defragment.
@@ -165,29 +175,30 @@ The current app collection includes:
 
 - radio tools: Broadcast FM, Fox Hunt, Beacon, Beam, Signal Finder, Spectrum,
   Spectrum3D and ToneCall,
-- digital and signal apps: ACARS RX, AIS RX, ATIS RX, DSC RX, APRS RX,
-  APRS TX, APRS Edit, APRS DIGI, KISS TNC, CW Decode, CW Keyer, CW Mem,
-  CW Mem Edit, CW QSO Auto, CW Trainer, CW USB, SSTV, POCSAG RX, Sonde (M10,
-  M20, MRZ and RS41 in one paged app), Sonde M10, Sonde M20, Sonde MRZ,
-  Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
-- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
-  (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, System Info and
-  Flash Map,
+- digital and signal apps: ACARS RX, AIS RX, ATIS RX, DSC RX, APRS (RX, TX,
+  messages, station editor and DIGI in one paged app), KISS TNC, CW Decode,
+  CW Keyer, CW Mem, CW Mem Edit, CW QSO Auto, CW Trainer, CW USB, SSTV,
+  POCSAG RX, Sonde (M10, M20, MRZ and RS41 in one paged app), Sonde M10,
+  Sonde M20, Sonde MRZ, Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
+- tools and diagnostics: AirCopy, ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
+  (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, RF Log (the RX/TX
+  log, below), System Info and Flash Map,
 - games and demos: Bad Apple (the whole film, 128 x 64 at 15 fps, in one
   paged app), Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
   Snake, Sokoban, Space Impact and Tetris.
 
-APRS RX receives AX.25 UI frames using Bell 202 AFSK at 1200 baud, displays
-common position formats and Mic-E data, and browses the firmware's APRS log
-(below). APRS TX
-uses an editable callsign (with boot-message fallback) and transmits a position beacon; its companion
-APRS Edit app edits the callsign, SSID, digipeater path, position, symbol and
-89-character comment.
+The APRS app gathers the former APRS RX, APRS TX, APRS Edit and APRS DIGI apps
+in one paged app (`App/apps/aprs/README.md`). Its RX screen receives AX.25 UI
+frames using Bell 202 AFSK at 1200 baud, displays common position formats and
+Mic-E data, and browses the firmware's APRS log (below). TX transmits a
+position beacon with the `MyCall` callsign, MSG sends an APRS message and waits
+for its acknowledgement, and EDIT edits the callsign, SSID, digipeater path,
+position, symbol and 89-character comment.
 GeoNav reuses that APRS position as the home QTH and shows the bearing and
 distance to a position handed off by the RS41, M10 or M20 radiosonde app.
-APRS DIGI, opened with `V/M` inside the APRS app, is a deliberately limited
-`WIDE1-1` fill-in digipeater with path-independent duplicate suppression and
-channel-busy protection.
+DIGI, opened with `V/M` (a long `SIDE2` press on the UV-K1) inside the APRS app, is a
+deliberately limited `WIDE1-1` fill-in digipeater with path-independent
+duplicate suppression and channel-busy protection.
 KISS TNC makes the radio the TNC of APRSdroid (or any KISS client) over the
 USB-C cable: the phone runs the APRS application, the radio demodulates and
 transmits.
@@ -197,11 +208,11 @@ frame in an APRS log in the external flash (8 KiB, 40 to 80 frames of the usual
 100 bytes, the oldest dropped first), which survives a switch-off. Turn `AprsRx`
 on in the Radio menu to decode in the background from power-on, while the radio
 is used normally; it is off by default because listening keeps the radio out of
-power save. The APRS RX app shows the log and keeps decoding while it is open,
-`AprsRx` on or off; the `APRS` side-key action opens it. The frames received
-since APRS RX was last open and still in the log show as a count (up to 99) in
-the status bar, in the slot of the key-lock, F, mute and light icons while none
-of them is shown; opening APRS RX clears it. Background decoding pauses while
+power save. The RX screen of the APRS app shows the log and keeps decoding
+while it is open, `AprsRx` on or off; the `APRS` side-key action opens it. The
+frames received since the RX screen was last open and still in the log show as a
+count (up to 99) in the status bar, in the slot of the key-lock, F, mute and
+light icons while none of them is shown; opening the RX screen clears it. Background decoding pauses while
 another overlay app runs.
 
 ChannelBook is a visual browser for the active Multiconfig memory bank. It groups
@@ -225,8 +236,8 @@ the spectrum and a sonogram, the two main peaks and the level difference
 between two tones (DTMF, FSK, Bell 202...). Both work in FM, AM and USB.
 
 > [!IMPORTANT]
-> Overlay apps, including APRS RX, APRS TX and APRS DIGI, are experimental parts of
-> Fusion. Use the app files supplied with the same firmware release so their ABI
+> Overlay apps, including APRS with its RX, TX and DIGI modes, are experimental
+> parts of Fusion. Use the app files supplied with the same firmware release so their ABI
 > and required capabilities match the installed firmware.
 
 To write your own app and share it through UV Studio's Community tab, see
@@ -361,17 +372,29 @@ To write your own app and share it through UV Studio's Community tab, see
 
 ### RF Log
 
-- Automatic logging of RX and TX activity when RF Log is enabled.
-- Logs stored in the radio's external Flash memory.
+- Automatic logging of RX and TX activity while `RfLog` (Radio menu) is `ON`;
+  it is `OFF` by default.
+- Logs stored in the radio's external Flash memory (1024 entries, the oldest
+  overwritten first; the 512 newest RX/TX rows are shown).
 - Recorded information includes:
   - RX or TX direction,
   - frequency and channel,
   - channel name,
   - activity duration,
-  - S-meter level,
-  - battery voltage.
-- On-radio history with RX/TX filtering and detailed views.
-- Live RF Log dashboard and history access through UV Studio.
+  - S-meter level (RX) or power level (TX),
+  - lowest battery voltage.
+- On-radio history in the RF Log overlay app, which the `RF LOG` action opens
+  (`N/A` while the app is not installed): `UP` /
+  `DOWN` scroll, `F` then `UP` / `DOWN` jump to the first / last row, `*`
+  switches the detail (duration, S-meter or power, battery voltage), `MENU`
+  filters ALL / RX / TX, and two long `MENU` presses clear the log. The app
+  shows the log and can clear it with `RfLog` on or off; `OFF` in its status
+  bar says nothing new is logged.
+- Live RF Log dashboard and history access through UV Studio, which also needs
+  `RfLog` on.
+- Since this version, assigning `RF LOG` to a key no longer turns logging on:
+  turn `RfLog` on instead. The firmware has no RF Log screen of its own any
+  more.
 
 ### Connectivity and data transfer
 
@@ -383,38 +406,69 @@ To write your own app and share it through UV Studio's Community tab, see
 - Firmware flashing, calibration backup and restore, and boot-logo management from the same interface.
 - BEAM transfer of complete channel settings between compatible radios.
 
-#### AirCopy (Service edition)
+#### AirCopy overlay app
 
-AirCopy can transfer one 128-channel bank, the radio settings, or all memory
-banks and settings in one operation. Version 6.1 adds a stop-and-wait protocol
-with acknowledgements in both directions:
+AirCopy runs as a Fusion overlay rather than as a resident boot mode. Its
+screen follows the other overlay apps: a compact `AIRCOPY` capsule and the
+battery percentage remain in the status line. `RX`/`TX` and `AIR`/`LINK`
+capsules sit above the bottom-left range capsule; the fixed AirCopy frequency
+or `UART 460800` is right-aligned opposite it in Beacon's small font.
 
-- the receiver acknowledges CRC32 comparison frames and every stored data frame,
-- a missing acknowledgement automatically triggers a retry, up to three times,
-- invalid, out-of-sequence or mismatched selections are rejected instead of
-  being applied silently,
-- the progress screen reports retries or receive errors and distinguishes
-  blocks that were already identical from blocks that were copied.
+Press `1` to switch between RX and TX and `2` to switch between AIR and
+K-PLUG. Choose one 128-channel bank, `Settings` or `All Mem+Set` with
+`UP`/`DOWN`; LINK additionally includes the complete physical Flash in that
+cycle (`Flash 2M` on UV-K1, `Flash 4M` on UV-K10 Pro). Then press
+`MENU` to open and start the selected RX or TX transfer screen. Normal
+transfers preserve the receiving radio's battery
+calibration. The AIR transport uses the former Service AirCopy channel,
+`434.50000 MHz`, in narrow bandwidth and forces every transmission to `LOW1`
+QRP power; the user's selected VFO is restored unchanged afterwards. A
+receiver whose settings actually changed asks for a power cycle so
+the running firmware cannot resave an older RAM copy over them.
 
-Before sending data, the two radios compare CRC32 values in groups of up to 24
-blocks. The receiver returns a difference bitmap, so only blocks whose contents
-differ are transmitted. Each radio data frame can carry up to three consecutive
-64-byte blocks, approximately doubling over-the-air throughput compared with
-the previous one-block framing.
+The transfer gauge keeps the Service AirCopy visual convention: empty for the
+remaining range, hatched for blocks already common to both radios and solid for
+blocks actually copied. A centred state capsule sits above the percentage,
+shown to two decimal places; an `ER` (receive error) or `RT` (retry) capsule
+appears only after the first one. The lower capsules keep the role, link and
+selected range visible.
 
-Transfer also supports direct radio-to-radio cable cloning over UART at 460800
-baud. Press `*` in AirCopy to switch between `AIR COPY` and `CABLE COPY`; use
-`UP` and `DOWN` to select a memory bank, `Settings` or `All (Mem+Set)`, then
-`MENU` on the sender and `EXIT` on the receiver.
+The transfer reuses the proven Service protocol shape: a HASH frame compares
+24 blocks at once, an eight-word ACK returns the difference bitmap, and a DATA frame carries up to three adjacent 64-byte
+blocks. Both radios therefore show the same common/copied map while identical
+data never crosses the link. The full-Flash mode applies the same grouped HASH
+exchange to complete sectors.
 
-Cable mode additionally provides `Flash 2M`, which clones the complete 2 MiB
-external Flash. Sectors are compared by CRC32 and only different sectors are
-written. The device-specific calibration sector is never copied or erased, and
-the receiving radio must be restarted after a successful Flash clone.
+Because an overlay occupies the driver's normal 4 KiB sector-cache RAM,
+normal RX uses AirCopy's reserved external transaction sector instead. It
+builds each destination-sector image progressively, commits it with one erase
+after the last relevant DATA frame, and sends that frame's ACK only after
+read-back verification.
+
+K-PLUG uses a direct radio-to-radio 3.3 V UART link at 460800 baud. On the
+UV-K10 Pro the overlay temporarily powers the GNSS module down, borrows its
+USART1 and DMA ring, and restores the previous GPS state when the app exits.
+This mode also offers a physical clone of the complete external Flash. Its
+capacity comes from the resident firmware: 2 MiB on UV-K1 and 4 MiB on
+UV-K10 Pro.
+The device-specific RF calibration, its restore staging/marker and AirCopy's
+transaction workspace are never copied from the sending radio, and the
+receiver keeps the BatCal record of each of its config banks.
+Because a full clone replaces the app pool and the external firmware assets,
+both radios must run the same firmware build and AirCopy app version. After a
+successful full clone, the first press on `EXIT` restarts the receiver so the
+copied persistent state is loaded; after a normal success or failure it returns
+to the option screen.
+
+Every frame is CRC-protected and acknowledged. A missing acknowledgement is
+retried up to three times, duplicate frames are acknowledged without being
+written twice, and out-of-sequence frames are ignored. Forward HASH/DATA
+frames retain the 100-word resident layout while reverse ACKs use only eight
+words.
 
 > [!IMPORTANT]
-> The new AirCopy wire format is not compatible with earlier versions. Both
-> radios must run the same firmware version.
+> The overlay AirCopy wire format is not compatible with the former resident
+> implementation. Both radios must use the same AirCopy app version.
 
 ### Settings and controls
 
@@ -457,7 +511,7 @@ the receiving radio must be restarted after a successful Flash clone.
   - maximum power,
   - offset removal,
   - BEAM,
-  - RF Log,
+  - RF Log (launches the RF Log overlay app),
   - Fox Hunt,
   - Beacon,
   - ToneCall (launches the ToneCall overlay app).
@@ -544,7 +598,7 @@ The script `compile-firmware.sh`:
 1. Builds the Docker image (`uvk1-uvk5v3`) if it does not already exist.
 2. Configures the selected preset with `cmake --fresh`.
 3. Builds the firmware and outputs matching `.elf`, `.bin` and `.hex` files.
-4. Displays Flash and RAM usage; `All` keeps the individual build logs quiet.
+4. Displays Flash and RAM usage.
 
 ### Usage
 
@@ -556,15 +610,13 @@ The default preset is **Fusion**. Available presets are:
 
 - **Custom**
 - **Fusion**
-- **Service**
-- **All** (Fusion and Service)
+- **All** (all release presets; currently Fusion)
 
 Examples:
 
 ```bash
 ./compile-firmware.sh
 ./compile-firmware.sh Fusion
-./compile-firmware.sh Service
 ./compile-firmware.sh All
 ```
 
@@ -576,7 +628,6 @@ These are forwarded directly to `cmake --preset` inside the container.
 Examples:
 
 ```bash
-./compile-firmware.sh Service -DENABLE_VOX=OFF
 ./compile-firmware.sh Fusion -DENABLE_FEAT_F4HWN_GAME=ON
 ./compile-firmware.sh Fusion -DSQL_TONE=600
 ```

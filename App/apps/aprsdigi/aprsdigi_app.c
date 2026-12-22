@@ -8,7 +8,7 @@
  * keeps only digipeater policy, duplicate suppression, the screen and one
  * small blocking AFSK transmitter.  A valid AX.25 UI frame is eligible when
  * WIDE1-1 is its first unused path address, or WIDE2-1 in extended mode.  The
- * hop is replaced by the APRS profile callsign with SSID 3 and the H bit.
+ * hop is replaced by the radio's MyCall callsign with SSID 3 and the H bit.
  */
 
 #include <stdint.h>
@@ -415,21 +415,14 @@ static void listen(app_aprs_frame_t *frame)
     }
 }
 
-/* APRS profile callsign through the proxy; boot callsign for AUTO/no APRS. */
+/* The radio's MyCall callsign, as the APRS app's digipeater uses it. */
 static bool makeOwn(const app_api_t *A)
 {
-    uint8_t profile[APRS_PROFILE_LEN];
-    char raw[12];
-    uint32_t magic;
-    A->cfg_load(profile, sizeof profile);
-    memcpy(&magic, profile, sizeof magic);
-    uint8_t n = profile[APRS_PROFILE_CALL_LEN];
-    if (magic == APRS_PROFILE_MAGIC && n && n <= APRS_CALL_MAX) {
-        memcpy(raw, profile + APRS_PROFILE_CALL, n); raw[n] = '\0';
-    } else A->boot_callsign(raw, sizeof raw);
-    n = 0u;
+    char raw[APP_MY_CALL_MAX + 1u];
+    uint8_t n = 0u;
+    A->my_call(raw, sizeof raw);
     while (raw[n]) {
-        if (n >= 6u || !callChar((uint8_t)raw[n]) || raw[n] == ' ') return false;
+        if (n >= APRS_CALL_MAX || !callChar((uint8_t)raw[n]) || raw[n] == ' ') return false;
         g.call[n] = raw[n]; g.own[n] = (uint8_t)(raw[n] << 1); n++;
     }
     if (!n) return false;

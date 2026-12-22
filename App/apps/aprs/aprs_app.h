@@ -63,6 +63,9 @@ enum {
 };
 
 #define APRS_BIG_FRAME_MAX 160u
+/* Loop passes (10 ms each, plus the screen's own step) a SIDE2 hold takes to
+ * stand for V/M rather than BAND: about half a second. */
+#define APRS_SIDE_LONG 50u
 #define APRS_LEAF_STATE_MAX 48u
 #define APRS_DIGI_FRAME_MAX 255u   /* aprs.tx_len is a byte */
 #define APRS_DIGI_DUPES     8u
@@ -96,7 +99,12 @@ typedef union {
     struct {
         uint8_t backup[APRS_PROFILE_LEN];
         char custom[APRS_COMMENT_MAX];
+        char call[APP_MY_CALL_MAX + 1u];   /* MyCall while EDIT shows it */
     } edit;
+    struct {
+        char text[67];                     /* the MSG field being typed, as opened */
+        uint8_t len;
+    } msg;
     aprs_digi_t digi;
 } aprs_page_workspace_t;
 
@@ -114,6 +122,16 @@ typedef struct {
     uint8_t attempts;        /* successful sends of the pending message, 0..3 */
 } aprs_message_draft_t;
 
+/* The draft's record log (rec_log): its one-record queue, which must outlive
+ * the leaf, and the MSG index entry, which must outlive a transmission. */
+typedef struct {
+    app_log_queue_t queue;
+    void *record;            /* the draft: rec[0] of the queue */
+    uint8_t count;
+    uint8_t item;
+    bool open;
+} aprs_message_log_t;
+
 /* A single leaf is resident at a time.  Its short-lived state therefore has
  * one shared slot instead of consuming external-flash bytes in every leaf's
  * .bss image.  Four-byte alignment covers all current state structures. */
@@ -125,6 +143,7 @@ typedef union {
 typedef struct {
     aprs_store_t store;
     aprs_message_draft_t message;
+    aprs_message_log_t message_log;
     aprs_page_workspace_t page;
 } aprs_workspace_t;
 
@@ -132,7 +151,8 @@ _Static_assert(sizeof(aprs_message_draft_t) == 80u &&
                sizeof(aprs_store_t) == APRS_STORE_LEN &&
                sizeof(aprs_page_workspace_t) == 368u &&
                sizeof(aprs_leaf_state_t) == APRS_LEAF_STATE_MAX &&
-               sizeof(aprs_workspace_t) == 572u,
+               sizeof(aprs_message_log_t) == 16u &&
+               sizeof(aprs_workspace_t) == 580u,
                "APRS big app workspace grew unexpectedly");
 _Static_assert(offsetof(aprs_page_workspace_t, tx.frame) == 0u &&
                offsetof(aprs_page_workspace_t, digi.frame) == 0u,
@@ -160,6 +180,7 @@ extern struct aprs_root {
     uint8_t screen;
     uint8_t return_screen;
     uint8_t previous_key;
+    uint8_t side_hold;       /* loop passes SIDE2 has been held, APRS_SIDE_LONG at most */
     bool running;
     bool nav_locked;
 

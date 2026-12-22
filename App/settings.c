@@ -26,6 +26,7 @@
 #include "driver/bk4819.h"
 #include "driver/backlight.h"
 #include "driver/py25q16.h"
+#include "external/printf/printf.h"
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     #include "font.h"
 #endif
@@ -187,18 +188,18 @@ void SETTINGS_InitEEPROM(void)
         gEeprom.NOAA_AUTO_SCAN   = (Data[3] <  2) ? Data[3] : false;
     #endif
     gEeprom.KEY_LOCK = (Data[4] & 0x01) != 0;
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        {
-            // An erased config byte (0xFF, e.g. written by a non-RescueOps build)
-            // has SET_KEY = 15, out of range: do not read its MENU_LOCK bit as a
-            // lock. On the UV-K10 Pro the RescueOps power-on combo (PTT + key)
-            // starts the stock bootloader instead, so a stray lock could not be
-            // undone from the radio.
-            const uint8_t rawKey = (Data[4] >> 2) & 0x0F;
-            gEeprom.SET_KEY   = rawKey > 4 ? 0 : rawKey;
-            gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0 && rawKey <= 4;
-        }
-    #endif
+    // MENU_LOCK and SET_KEY act only with RescueOps, but every edition keeps
+    // them, so the SetKey menu (N/A without RescueOps) shows the same value.
+    {
+        // An erased config byte (0xFF, e.g. written by a non-RescueOps build)
+        // has SET_KEY = 15, out of range: do not read its MENU_LOCK bit as a
+        // lock. On the UV-K10 Pro the RescueOps power-on combo (PTT + key)
+        // starts the stock bootloader instead, so a stray lock could not be
+        // undone from the radio.
+        const uint8_t rawKey = (Data[4] >> 2) & 0x0F;
+        gEeprom.SET_KEY   = rawKey > 4 ? 0 : rawKey;
+        gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0 && rawKey <= 4;
+    }
     #ifdef ENABLE_VOX
         gEeprom.VOX_SWITCH       = (Data[5] <  2) ? Data[5] : false;
         gEeprom.VOX_LEVEL        = (Data[6] < 10) ? Data[6] : 1;
@@ -941,9 +942,8 @@ void SETTINGS_FactoryReset(bool bIsAll)
         if (bIsAll)
             gSetting_set_fnt = FONT_VARIANT_DEFAULT;
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        gEeprom.MENU_LOCK = 0;
-    #endif
+    gEeprom.MENU_LOCK = 0;
+    gEeprom.SET_KEY = 0;
 
     // Reset VFO for the first time...
     #ifdef ENABLE_FEAT_F4HWN_RESET_VFO
@@ -1081,18 +1081,10 @@ void SETTINGS_SaveSettings(void)
         State[3] = false;
     #endif
 
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        State[4] =
-            (gEeprom.KEY_LOCK        ? 0x01 : 0) |
-            (gEeprom.MENU_LOCK       ? 0x02 : 0) |
-            ((gEeprom.SET_KEY & 0x0F) << 2);
-    #else
-        // A non-RescueOps preset owns KEY_LOCK. Preserve the RescueOps-only
-        // MENU_LOCK and SET_KEY fields plus bit 7; clear legacy SET_NAV bit 6.
-        PY25Q16_ReadBuffer(0x00A004, &State[4], 1);
-        State[4] = (State[4] & 0xBEu) |
-                   (gEeprom.KEY_LOCK ? 0x01u : 0u);
-    #endif
+    State[4] =
+        (gEeprom.KEY_LOCK        ? 0x01 : 0) |
+        (gEeprom.MENU_LOCK       ? 0x02 : 0) |
+        ((gEeprom.SET_KEY & 0x0F) << 2);
 
     #ifdef ENABLE_VOX
         State[5] = gEeprom.VOX_SWITCH;
@@ -1427,6 +1419,114 @@ void SETTINGS_SaveBatteryCalibration(const uint16_t * batteryCalibration)
     // 0x1F40
     PY25Q16_WriteBuffer(0x010000 + 0x140, batteryCalibration, 12, false);
 #endif
+}
+
+/* Keep the callsign characters of s[0..SETTINGS_MY_CALL_LEN), upper-cased, in
+ * place; NUL-pad up to s[SETTINGS_MY_CALL_LEN]. Erased bytes, spaces and
+ * padding drop out. */
+void SETTINGS_CleanMyCall(char *s)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < SETTINGS_MY_CALL_LEN; i++) {
+        char c = s[i];
+        if (c >= 'a' && c <= 'z')
+            c -= 32;
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/')
+            s[n++] = c;
+    }
+    memset(s + n, 0, SETTINGS_MY_CALL_LEN + 1u - n);
+}
+
+void SETTINGS_FetchMyCall(char *call)
+{
+    PY25Q16_ReadBuffer(SETTINGS_MY_CALL_ADDR, call, SETTINGS_MY_CALL_LEN);
+    SETTINGS_CleanMyCall(call);
+}
+
+void SETTINGS_SaveMyCall(const char *call)
+{
+    char buf[SETTINGS_MY_CALL_LEN + 1];
+    memcpy(buf, call, SETTINGS_MY_CALL_LEN);
+    SETTINGS_CleanMyCall(buf);
+    PY25Q16_WriteBuffer(SETTINGS_MY_CALL_ADDR, buf, SETTINGS_MY_CALL_LEN, false);
+}
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+/* RfLog: on/off and a format marker; off without the marker. */
+bool SETTINGS_FetchRfLog(void)
+{
+    uint8_t rec[2];
+    PY25Q16_ReadBuffer(SETTINGS_RF_LOG_ADDR, rec, sizeof(rec));
+    return rec[1] == SETTINGS_RF_LOG_MAGIC && rec[0] == 1u;
+}
+
+void SETTINGS_SaveRfLog(bool on)
+{
+    const uint8_t rec[2] = { on ? 1u : 0u, SETTINGS_RF_LOG_MAGIC };
+    PY25Q16_WriteBuffer(SETTINGS_RF_LOG_ADDR, rec, sizeof(rec), false);
+}
+#endif
+
+/* The APRS options: packed flags and a format marker. The legacy record held
+ * only AprsRx, as byte 0. */
+uint8_t SETTINGS_FetchAprsOptions(void)
+{
+    uint8_t rec[2];
+    PY25Q16_ReadBuffer(K10_APRS_ADDR, rec, sizeof(rec));
+    if (rec[1] == K10_APRS_MAGIC)
+        return rec[0] & APRS_OPT_MASK;
+    if (rec[1] == K10_APRS_MAGIC_LEGACY && rec[0] != 0u)
+        return APRS_OPT_LISTEN;
+    return 0u;
+}
+
+void SETTINGS_SaveAprsOptions(uint8_t options)
+{
+    const uint8_t rec[2] = { (uint8_t)(options & APRS_OPT_MASK), K10_APRS_MAGIC };
+    PY25Q16_WriteBuffer(K10_APRS_ADDR, rec, sizeof(rec), false);
+}
+
+// UV-K10 Pro GNSS: 4 bytes at K10_GPS_ADDR = enabled, tz index, dst, marker.
+void SETTINGS_FetchGps(gps_settings_t *gps)
+{
+    uint8_t rec[4];
+    PY25Q16_ReadBuffer(K10_GPS_ADDR, rec, sizeof(rec));
+    if (rec[3] == K10_GPS_MAGIC) {
+        gps->enabled = rec[0] != 0;
+        gps->tz      = rec[1] < GPS_TZ_COUNT ? rec[1] : GPS_TZ_DEFAULT;
+        gps->dst     = rec[2] != 0;
+    } else {
+        gps->enabled = 0;   // off until switched on in the menu (still experimental)
+        gps->tz      = GPS_TZ_DEFAULT;
+        gps->dst     = 0;
+    }
+}
+
+void SETTINGS_SaveGps(const gps_settings_t *gps)
+{
+    const uint8_t rec[4] = { gps->enabled, gps->tz, gps->dst, K10_GPS_MAGIC };
+    PY25Q16_WriteBuffer(K10_GPS_ADDR, rec, sizeof(rec), false);
+}
+
+/* Every UTC offset in use, in quarter hours (Nepal +5:45, Chatham +12:45,
+ * Eucla +8:45, Marquesas -9:30, Newfoundland -3:30...). */
+static const int8_t gpsTzQuarters[GPS_TZ_COUNT] = {
+    -48, -44, -40, -38, -36, -32, -28, -24, -20, -16,
+    -14, -12,  -8,  -4,   0,   4,   8,  12,  14,  16,
+     18,  20,  22,  23,  24,  26,  28,  32,  35,  36,
+     38,  40,  42,  44,  48,  51,  52,  56
+};
+
+void SETTINGS_FormatGpsTz(char *s, uint8_t tz)
+{
+    const int8_t q = gpsTzQuarters[tz < GPS_TZ_COUNT ? tz : GPS_TZ_UTC];
+    const uint8_t a = (uint8_t)(q < 0 ? -q : q);
+    sprintf(s, "UTC%c%02u:%02u", q < 0 ? '-' : '+', a / 4, (a % 4) * 15);
+}
+
+int16_t SETTINGS_GpsTzMinutes(uint8_t tz)
+{
+    return (int16_t)(gpsTzQuarters[tz < GPS_TZ_COUNT ? tz : GPS_TZ_UTC] * 15);
 }
 
 void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
