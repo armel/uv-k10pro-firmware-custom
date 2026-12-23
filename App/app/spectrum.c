@@ -1159,11 +1159,13 @@ static void ToggleBacklight()
     {
         // BACKLIGHT_TurnOn();
         BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
+        GPIO_TurnOnKeypadLight();
     }
     else
     {
         // BACKLIGHT_TurnOff();
         BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
+        GPIO_TurnOffKeypadLight();
     }
 }
 

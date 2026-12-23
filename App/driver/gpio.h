@@ -36,6 +36,7 @@ enum GPIO_PINS
     GPIO_PIN_BACKLIGHT      = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_15),  // green
     GPIO_PIN_BACKLIGHT_RED  = GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_6),
     GPIO_PIN_BACKLIGHT_BLUE = GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_5),
+    GPIO_PIN_KEYPAD_LIGHT   = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_13),  // UV-K10 Pro: high = on (shared with SWDIO)
     GPIO_PIN_AUDIO_PATH     = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6),   // UV-K10 Pro: AUDIO_PA_EN on PA6 (PA8 on the UV-K1)
 };
 
@@ -62,6 +63,18 @@ static inline bool GPIO_IsInputPinSet(uint32_t Pin)
 static inline bool GPIO_IsOutputPinSet(uint32_t Pin)
 {
     return !!LL_GPIO_IsOutputPinSet(GPIO_PORT(Pin), GPIO_PIN_MASK(Pin));
+}
+
+/* UV-K10 Pro keypad light: on/off only, it follows the LCD backlight as in the
+ * stock firmware.  With ENABLE_SWD the pin stays SWDIO and this does nothing. */
+static inline void GPIO_TurnOnKeypadLight()
+{
+    GPIO_SetOutputPin(GPIO_PIN_KEYPAD_LIGHT);
+}
+
+static inline void GPIO_TurnOffKeypadLight()
+{
+    GPIO_ResetOutputPin(GPIO_PIN_KEYPAD_LIGHT);
 }
 
 static inline void GPIO_EnableAudioPath()

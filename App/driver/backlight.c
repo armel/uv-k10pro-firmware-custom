@@ -140,6 +140,7 @@ void BACKLIGHT_K10_HardOff(void)
 {
     K10_RGB_Set(0u);
     GPIO_TurnOffBacklight();
+    GPIO_TurnOffKeypadLight();
 }
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -264,6 +265,7 @@ void BACKLIGHT_TurnOn(void)
     }
 
     backlightOn = true;
+    GPIO_TurnOnKeypadLight();
 
     BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
 
@@ -300,6 +302,7 @@ void BACKLIGHT_TurnOff()
     BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
     gBacklightCountdown_500ms = 0;
     backlightOn = false;
+    GPIO_TurnOffKeypadLight();
 }
 
 bool BACKLIGHT_IsOn()
