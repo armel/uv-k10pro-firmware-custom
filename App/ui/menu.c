@@ -590,7 +590,7 @@ static const uint8_t CatChannels[] = {
 #ifdef ENABLE_FEAT_F4HWN_NARROWER
     MENU_SET_NFM,
 #endif
-    MENU_BCL, MENU_COMPAND, MENU_AM, MENU_TX_LOCK, MENU_PTT_ID, MENU_LIST_CH,
+    MENU_BCL, MENU_COMPAND, MENU_AM, MENU_TX_LOCK, MENU_PTT_ID, MENU_CH_MUTE, MENU_LIST_CH,
     MENU_MEM_CH, MENU_DEL_CH, MENU_MEM_NAME,
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     MENU_SET_CFG,
@@ -1464,6 +1464,7 @@ void UI_DisplayMenu(void)
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_TMR:
         case MENU_S_PRI:
+        case MENU_CH_MUTE:
 #endif
             MENU_SET_CHOICES(gSubMenu_OFF_ON);
             goto copy_menu_choice;

@@ -40,6 +40,7 @@
     MENU_ITEM("Mode",        MENU_AM            ) // was "AM"
 #ifdef ENABLE_FEAT_F4HWN
     MENU_ITEM("TXLock",      MENU_TX_LOCK       )
+    MENU_ITEM("ChMute",      MENU_CH_MUTE       ) // speaker off on this channel
 #endif
     MENU_ITEM("ChList",      MENU_LIST_CH       )
     MENU_ITEM("ChSave",      MENU_MEM_CH        ) // was "MEM-CH"

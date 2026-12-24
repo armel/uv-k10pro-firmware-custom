@@ -301,6 +301,11 @@ typedef struct {
 
 extern EEPROM_Config_t gEeprom;
 
+// ChMute: high nibble of byte 0x0D of a channel record. Only the value 1 means
+// muted: that nibble was unused before, and CHIRP leaves it at 0xF (as does an
+// erased record, 0xFF).
+#define CHANNEL_MUTE_DECODE(byte0D) ((uint8_t)(((byte0D) >> 4) == 1u))
+
 typedef struct {
     FREQ_Config_t    rx;
     FREQ_Config_t    tx;
@@ -314,6 +319,7 @@ typedef struct {
     uint8_t          channelBandwidth;
     uint8_t          busyChannelLock;
     uint8_t          txLock;
+    uint8_t          channelMute;
 #ifdef ENABLE_DTMF_CALLING
     uint8_t          dtmfDecodingEnable;
 #endif

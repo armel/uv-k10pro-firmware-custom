@@ -1760,7 +1760,11 @@ void UI_DisplayMain(void)
                     // }
 
                     // if (RxBlink == 0 || RxBlink == 1) {
-                        if(gRxVfo->Modulation == MODULATION_AM) {
+                        if (gRxVfo->CHANNEL_MUTE) {
+                            // ChMute: no sound, so no audio profile to show
+                            UI_LoadText(String, sizeof(String), UI_TEXT_MUTE);
+                        }
+                        else if(gRxVfo->Modulation == MODULATION_AM) {
                             #ifdef ENABLE_FEAT_F4HWN_AUDIO
                                 FW_ASSETS_STRCPY(String, gSubMenu_SET_AUD_AM, gSetting_set_audio_am);
                             #else

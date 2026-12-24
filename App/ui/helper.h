@@ -55,6 +55,7 @@ typedef enum {
     UI_TEXT_AUTH,
     UI_TEXT_NOT_SUPPORTED,
     UI_TEXT_ERROR,
+    UI_TEXT_MUTE,
     UI_TEXT_COUNT
 } UI_Text_t;
 

@@ -504,6 +504,9 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             break;
 
         case MENU_BCL:
+#ifdef ENABLE_FEAT_F4HWN
+        case MENU_CH_MUTE:
+#endif
 #ifdef ENABLE_DTMF_CALLING
         case MENU_D_DCD:
 #endif
@@ -1201,6 +1204,10 @@ void MENU_AcceptSetting(void)
             gTxVfo->TX_LOCK = gSubMenuSelection;
             gRequestSaveChannel       = 1;
             return;
+        case MENU_CH_MUTE:
+            gTxVfo->CHANNEL_MUTE = gSubMenuSelection;
+            gRequestSaveChannel       = 1;
+            return;
 #endif
     }
 
@@ -1649,6 +1656,9 @@ void MENU_ShowCurrentSetting(void)
                 break;
         case MENU_TX_LOCK:
             gSubMenuSelection = gTxVfo->TX_LOCK;
+            break;
+        case MENU_CH_MUTE:
+            gSubMenuSelection = gTxVfo->CHANNEL_MUTE;
             break;
 #endif
 

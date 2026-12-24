@@ -826,6 +826,7 @@ bool SETTINGS_FetchChannelScanDisplayInfo(const uint16_t channel, ChannelScanDis
         const uint8_t pttId = (raw.data[5] >> 1) & 7u;
         info->dtmfPttIdTxMode = pttId < ARRAY_SIZE(gSubMenu_PTT_ID) ? pttId : PTT_ID_OFF;
     }
+    info->channelMute = CHANNEL_MUTE_DECODE(raw.data[5]);
 
     return true;
 }
@@ -846,6 +847,7 @@ void SETTINGS_ApplyChannelScanDisplayInfo(VFO_Info_t *vfo, uint16_t channel, con
     vfo->CHANNEL_BANDWIDTH = info->channelBandwidth;
     vfo->BUSY_CHANNEL_LOCK = info->busyChannelLock;
     vfo->TX_LOCK = info->txLock;
+    vfo->CHANNEL_MUTE = info->channelMute;
 #ifdef ENABLE_DTMF_CALLING
     vfo->DTMF_DECODING_ENABLE = info->dtmfDecodingEnable;
 #endif
@@ -1376,7 +1378,8 @@ void SETTINGS_SaveChannel(uint16_t Channel, uint8_t VFO, const VFO_Info_t *pVFO,
             | (pVFO->OUTPUT_POWER      << 2)
             | (pVFO->CHANNEL_BANDWIDTH << 1)
             | (pVFO->FrequencyReverse  << 0);
-        State[1]._8[5] = ((pVFO->DTMF_PTT_ID_TX_MODE & 7u) << 1)
+        State[1]._8[5] = (pVFO->CHANNEL_MUTE << 4)
+            | ((pVFO->DTMF_PTT_ID_TX_MODE & 7u) << 1)
 #ifdef ENABLE_DTMF_CALLING
             | ((pVFO->DTMF_DECODING_ENABLE & 1u) << 0)
 #endif

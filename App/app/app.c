@@ -821,8 +821,13 @@ void APP_StartListening(FUNCTION_Type_t function)
     // clear the other vfo's rssi level (to hide the antenna symbol)
     gVFO_RSSI_bar_level[!vfo] = 0;
 
-    AUDIO_AudioPathOn();
-    gEnableSpeaker = true;
+    // ChMute keeps the speaker amplifier off. The BK4829 AF output stays on:
+    // the background APRS RX samples it.
+    gEnableSpeaker = !gRxVfo->CHANNEL_MUTE;
+    if (gEnableSpeaker)
+        AUDIO_AudioPathOn();
+    else
+        AUDIO_AudioPathOff();
 
     if (gSetting_backlight_on_tx_rx & BACKLIGHT_ON_TR_RX) {
         BACKLIGHT_TurnOn();

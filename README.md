@@ -266,6 +266,7 @@ To write your own app and share it through UV Studio's Community tab, see
   - Classic and Tiny display styles are available.
 - Configurable 12.5 kHz or 6.25 kHz narrow-FM bandwidth.
 - Per-channel TX lock.
+- Per-channel mute (`ChMute`): the speaker stays off while the channel receives, and `MUTE` replaces the audio profile name on the main screen.
 - Adjustable RX audio volume.
 - Advanced RX audio profiles for FM and AM reception.
 - Regional frequency-lock profiles for amateur bands, PMR446, FRS, GMRS and MURS.

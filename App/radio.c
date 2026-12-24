@@ -503,6 +503,7 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
             uint8_t pttId = ((data[5] >> 1) & 7u);
             pVfo->DTMF_PTT_ID_TX_MODE  = pttId < ARRAY_SIZE(gSubMenu_PTT_ID) ? pttId : PTT_ID_OFF;
         }
+        pVfo->CHANNEL_MUTE = CHANNEL_MUTE_DECODE(data[5]);
 
         // ***************
 

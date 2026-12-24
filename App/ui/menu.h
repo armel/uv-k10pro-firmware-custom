@@ -194,6 +194,10 @@ enum
     // RX/TX logging on/off. Appended to keep existing ids stable.
     MENU_RF_LOG,
 #endif
+#ifdef ENABLE_FEAT_F4HWN
+    // Per-channel mute. Appended to keep existing ids stable.
+    MENU_CH_MUTE,
+#endif
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT

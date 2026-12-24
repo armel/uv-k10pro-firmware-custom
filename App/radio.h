@@ -142,6 +142,7 @@ typedef struct VFO_Info_t
     PTT_ID_t       DTMF_PTT_ID_TX_MODE;
 
     uint8_t        BUSY_CHANNEL_LOCK;
+    uint8_t        CHANNEL_MUTE;       // speaker kept off while this channel receives
 
     ModulationMode_t    Modulation;
 

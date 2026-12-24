@@ -58,6 +58,7 @@ static const char gUiText[UI_TEXT_COUNT][UI_TEXT_SIZE] FW_ASSET = {
     [UI_TEXT_AUTH]                 = "AUTH",
     [UI_TEXT_NOT_SUPPORTED]        = "NOT SUPPORTED",
     [UI_TEXT_ERROR]                = "ERROR",
+    [UI_TEXT_MUTE]                 = "MUTE",
 };
 
 void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text)
