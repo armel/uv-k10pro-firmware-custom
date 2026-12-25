@@ -449,8 +449,12 @@ static void processK10KeyFunction(const KEY_Code_t Key, const bool beep)
             gVfoConfigureMode = VFO_CONFIGURE;
             break;
 
-        case KEY_2: // MSG (no resident Messages screen)
+        case KEY_2: // MSG
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+            ACTION_Aprs();
+#else
             gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif  
             break;
 
         case KEY_3: // MOD
