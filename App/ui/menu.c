@@ -160,6 +160,12 @@ typedef struct {
     #define KEY_HELP_VOX "N/A"
 #endif
 
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    #define KEY_HELP_APRS "APRS"
+#else
+    #define KEY_HELP_APRS "N/A"
+#endif
+
 #ifdef ENABLE_NOAA
     #define KEY_HELP_K1_F5 "WEATHER"
     #define KEY_HELP_WEATHER "WEATHER"
@@ -208,7 +214,7 @@ static const key_help_entry_t gKeyHelpK10[15] FW_ASSET =
 {
     { KEY_HELP_FM,       KEY_HELP_FM       }, // 0
     { "SQL +1",          "MONITOR"         }, // 1
-    { "MSG N/A",         KEY_HELP_VOX      }, // 2
+    { KEY_HELP_APRS,         KEY_HELP_VOX      }, // 2
     { "MODE",            "REVERSE"         }, // 3
     { "FREQ COPY",       "FREQ COPY"       }, // 4
     { "CSS SEARCH",      "RANGE/LIST"      }, // 5

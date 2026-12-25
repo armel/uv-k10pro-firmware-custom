@@ -68,4 +68,8 @@ bool ACTION_PickerProcessKey(KEY_Code_t key, bool isPressed, bool isHeld);
 bool ACTION_IsAvailable(uint8_t action);
 void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld);
 
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    void ACTION_Aprs(void);
+#endif
+
 #endif
