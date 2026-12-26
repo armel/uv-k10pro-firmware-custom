@@ -12,11 +12,11 @@ static void degree(int16_t x, int16_t y)
 
 /* Right column with a selected satellite, as GeoNav's: the PRN in big digits
  * and its system, the azimuth with its 16-point direction, then elevation,
- * SNR and whether it is in the fix. */
+ * SNR, whether it is in the fix and UTC. */
 void draw_details(const sat_t *s)
 {
     char t[8];
-    two_digits(t, s->prn);
+    two_digits(t, sat_number(s));
     headline(t, UI(T_SYS) + s->sys * T_SYS_STRIDE);
     tag(T_AZ);
     const bool known = s->el != EL_NONE;
@@ -40,4 +40,5 @@ void draw_details(const sat_t *s)
         *put(A->append_u32(t, s->snr), UI(T_DB)) = '\0';
     row(UI(T_SNR), TAG_X, s->snr ? t : UI(T_DASH), 128u);
     row(UI(T_FIX), TAG_X, is_used(s) ? UI(T_USED) : UI(T_NO), 128u);
+    row(UI(T_UTC), TAG_X, g->utc[0] ? g->utc : UI(T_DASH), 128u);
 }

@@ -37,8 +37,8 @@ UI = [
     ("T_NO_TIME", "--/--/-- --:--:--"),        # 17 normal-font chars
     ("T_NO_DATE", "--/--/--"),
 ]
-# NMEA 4.1 system-ID slots. GLO/GAL stay as unreachable placeholders so BDS
-# and QZSS retain their protocol IDs; the 5N31 parser accepts GPS/BDS/QZSS.
+# NMEA 4.1 system-ID slots. GAL stays as an unreachable placeholder so BDS and
+# QZSS retain their protocol IDs: the module has no Galileo.
 SYSTEMS = ["GPS", "GLO", "GAL", "BDS", "QZS"]
 # Status-line tag: no data, then the GSA fix type 1..3.
 TAGS = ["NO DATA", "NO FIX", "2D FIX", "3D FIX"]

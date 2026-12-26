@@ -34,7 +34,7 @@ static __attribute__((unused)) void row(const char *label, int16_t x, const char
     if (g->row_y > ROW_LAST) return;
     tiny(label, x, g->row_y);
     tiny(value, (int16_t)(right - slen(value) * 4u), g->row_y);
-    g->row_y = (uint8_t)(g->row_y + 8u);
+    g->row_y = (uint8_t)(g->row_y + ROW_STEP);
 }
 
 /* 5 x 5 marker of a system: filled when the satellite is in the fix, its

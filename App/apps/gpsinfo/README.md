@@ -11,8 +11,8 @@ is not installed, the action shows `N/A`, as when the GPS is OFF or absent.
 
 The data are the NMEA sentences of the receiver. The firmware normally keeps
 only GGA and RMC; while GPS Info runs it adds GSA (the satellites of the fix)
-and GSV (every satellite in view), and it restores the filter when the app
-returns. The app reads the sentences through
+and GSV (every satellite in view, every other second), and it restores the
+filter when the app returns. The app reads the sentences through
 `radio_ctl(APP_RADIO_GNSS_LINE)` (API level 5), and the GpsTZ and GpsDST
 settings through `radio_ctl(APP_RADIO_GNSS_TZ)`; on a firmware without that
 service the times are UTC.
@@ -39,27 +39,30 @@ bold value, a dotted rule, then label / value rows.
 horizon (ticks every 30 degrees, N/E/S/W inside), the dotted rings are 30
 and 60 degrees of elevation and the centre dot is the zenith. Its vertical
 radius is scaled as GeoNav's dial (22 for 27), which is round on the glass.
-Each satellite is a 5 x 5 marker: a square for GPS or QZSS and a diamond for
-BeiDou; filled when it is used in the fix, hollow when it is only in view. The
+Each satellite is a 5 x 5 marker: a square for GPS, SBAS or QZSS, a disc for
+GLONASS and a diamond for BeiDou; filled when it is used in the fix, hollow when it is only in view. The
 right column shows the
 satellites in the fix in big digits over those in view (`12/17`), `HDOP`
 with a fix or `WAIT` and the time spent searching without one, then each
-system (fix / view) and UTC. The status line shows `3D FIX`, `2D FIX`, plain
+system (fix / view, three at most) and UTC, always on the last row. The
+status line shows `3D FIX`, `2D FIX`, plain
 `FIX` while the position is valid but its GSA dimension is unavailable,
 `NO FIX`, or `NO DATA` when no valid sentence arrived for 3 s.
 
 **Satellite.** `UP` / `DOWN` select a satellite: a frame marks it on the
 dial and the column shows, as GeoNav, its PRN in big digits with its system,
-`AZ` with the 16-point direction, then elevation, SNR (dB-Hz) and whether it
-is in the fix.
+`AZ` with the 16-point direction, then elevation, SNR (dB-Hz), whether it is
+in the fix, and UTC. `EXIT` drops the selection and brings the overview back.
 
 **Systems.** `MENU` or `*` goes from the position to the dial, then to one
-page per system in view (GPS, then BeiDou), then back to the position. One bar per satellite, filled
+page per system in view (GPS, GLONASS, then BeiDou), then back to the
+position. One bar per satellite, filled
 when it is in the fix, its SNR above it (up to 11 bars) and its PRN below,
 with dotted lines every 10 dB-Hz. A bar on the base line is a satellite in
 view but not tracked. The status line shows the system and its satellites
 in the fix / in view. `UP` / `DOWN` select among that system's satellites,
-whose PRN turns inverse.
+whose PRN turns inverse. On a crowded page (from 16 satellites, or 15 with one
+selected) only the selected PRN is written.
 
 `EXIT` drops the selection, then goes back to the position, then leaves the
 app. `UP` / `DOWN` do nothing on the position page.
@@ -76,12 +79,21 @@ service), the app shows `NO GNSS`.
 
 ## Notes
 
-- GPS + BeiDou with GSA and GSV is about 650 B/s, within the 960 B/s of the
-  module's 9600 baud.
-- Up to 24 satellites are kept. The parser accepts the CASIC talkers (GP,
-  BD) and the NMEA 4.1 ones (GB, GN GSA with a system ID).
-- GLONASS and Galileo talkers are intentionally omitted: the UV-K10 Pro's
-  ATGM336H-5N31 hardware receives GPS/QZSS + BeiDou only.
+- The firmware asks the module for GPS + BeiDou + GLONASS and for SBAS each
+  time it powers it (`$PCAS04,7`, `$PCAS15,4,7FFFF`), whichever app runs. The
+  ATGM336H-5N-31 is sold as GPS + BeiDou but receives them all (issue 18). It
+  has no Galileo.
+- With the three systems, GSA and GSV every second could reach about
+  1070 B/s, over the 960 B/s of the module's 9600 baud: GSV comes every other
+  second, for an average of about 700 B/s. The bars and the sky follow every
+  2 s, the position, the clock and the fix every second.
+- The screen is redrawn on GGA, the first sentence of a second, because the
+  last one (RMC) moves with the GSV traffic. GGA has no date: at midnight
+  UTC the date shows dashes until RMC gives the new one, which redraws at once.
+- Up to 36 satellites are kept. The parser accepts the CASIC talkers (GP, BD,
+  GL) and the NMEA 4.1 ones (GB, GN GSA with a system ID).
+- SBAS satellites are listed with GPS, as 33 to 51 (PRN minus 87: EGNOS 123 is
+  36). GLONASS satellites, 65 to 88 in NMEA, are shown as their slot, 1 to 24.
 - The search timer starts again when a fix is lost instead of continuing from
   the time GPS Info was opened.
 - GPS Info is a paged app (API level 5): the root (`gpsinfo_app.c`) keeps

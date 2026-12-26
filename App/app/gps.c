@@ -46,7 +46,7 @@
 static const uint32_t gpsBauds[] = { 9600u, 115200u, 38400u };
 #define GPS_ABSENT_500MS (GPS_BAUD_SWITCH * (uint8_t)ARRAY_SIZE(gpsBauds))  // every rate tried: "NO GPS"
 static uint8_t gpsBaudIdx;
-static bool    gpsConfigured;               // sentence filter sent at the current rate
+static bool    gpsConfigured;               // systems and sentence filter sent at the current rate
 static uint32_t gpsFixUpdated10ms;           // last valid RMC position
 static uint32_t gpsLastPoll10ms;              // detects an untrustworthy DMA backlog
 static uint32_t gpsRmcSequence;               // every checksum-valid RMC, fix or no fix
@@ -65,10 +65,19 @@ static uint32_t gpsSerialBaud;
 /* Sentence filters ($PCAS03: GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ANT). The
  * stock only turns GSV off ($PCAS03,1,1,1,0,1,1,1,1*03). Keep just GGA and
  * RMC: less traffic at 115200, fewer lost sentences. GPS Info adds GSA (the
- * satellites of the fix) and GSV (every satellite in view), about 650 B/s
- * with GPS + BeiDou, within the 960 B/s of 9600 baud. */
+ * satellites of the fix) and GSV (every satellite in view). Each number is an
+ * interval in fixes: GSV comes every other second, because GPS + BeiDou +
+ * GLONASS under an open sky would send about 1070 B/s, over the 960 B/s of
+ * 9600 baud; this way they average about 700 B/s. */
 static const char gpsFilter[]    = "$PCAS03,1,0,0,0,1,0,0,0*02\r\n";
-static const char gpsFilterSky[] = "$PCAS03,1,0,1,1,1,0,0,0*02\r\n";
+static const char gpsFilterSky[] = "$PCAS03,1,0,1,2,1,0,0,0*01\r\n";
+
+/* Systems received: GPS + BeiDou + GLONASS ($PCAS04, 1 + 2 + 4), then SBAS
+ * PRN 120-138 ($PCAS15,4, one bit per PRN; module firmware V5.2 or newer).
+ * The module is sold as GPS + BeiDou (ATGM336H-5N-31) but receives them all
+ * (issue 18). Sent after every power-up and never saved to its flash
+ * ($PCAS00). */
+static const char gpsSystems[]   = "$PCAS04,7*1E\r\n$PCAS15,4,7FFFF*06\r\n";
 
 gps_t gGps;
 
@@ -388,6 +397,7 @@ static void GPS_ParseLine(void)
 
     gpsSilence500ms = 0;
     if (!gpsConfigured) {
+        GPS_Send(gpsSystems);
         GPS_Send(gpsSky ? gpsFilterSky : gpsFilter);
         gpsConfigured = true;
     }
