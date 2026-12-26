@@ -1128,6 +1128,11 @@ static int32_t app_radio_ctl(uint8_t op, uint32_t arg, void *out)
             return 0;
         }
 #endif
+        case APP_RADIO_BT_POWER:
+            if (arg > 1u)
+                return APP_RADIO_ERROR;
+            BK4819_K10SetSupply(BK4819_K10_BT_EN, arg != 0u);
+            return 0;
         default:
             return APP_RADIO_ERROR;
     }
@@ -2862,6 +2867,7 @@ static uint8_t app_launch(uint8_t slot)
 
     /* A capture the app left open must not keep PA4 and the DAC. */
     app_af_capture_close();
+    BK4819_K10SetSupply(BK4819_K10_BT_EN, false);   /* APP_RADIO_BT_POWER */
 #ifdef APP_SERIAL
     /* K-plug ownership borrows USART1 from the GNSS. Restore it before
      * GPS_SetSky potentially sends the normal sentence filter. */
