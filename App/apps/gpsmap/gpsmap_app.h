@@ -13,12 +13,14 @@
 #define GPSMAP_LEAF_TRAIL 4u
 #define GPSMAP_LEAF_LOADER 5u
 #define GPSMAP_LEAF_DECODER 6u
+#define GPSMAP_LEAF_CHROME 7u
 #define GPSMAP_OPT_BUILDINGS    0x01u
 #define GPSMAP_OPT_NETWORK_MASK 0x06u
 #define GPSMAP_OPT_NETWORK_SHIFT 1u
 #define GPSMAP_OPT_LABEL_MASK   0x18u
 #define GPSMAP_OPT_LABEL_SHIFT  3u
 #define GPSMAP_OPT_FOLLOW       0x20u
+#define GPSMAP_OPT_MERGED       0x40u  /* set by the loader: GPS_MAP_MERGED_BUILDINGS */
 #define GPSMAP_LAYER_BACKGROUND 0x01u
 #define GPSMAP_LAYER_GEOMETRY   0x02u
 #define GPSMAP_LAYER_OVERLAY    0x04u
@@ -44,12 +46,14 @@
 #define GPSMAP_LABEL_PLACE_BASE  0xa0u
 #define GPSMAP_LABEL_LENGTH_MAX  16u
 #define GPSMAP_TRAIL_POINTS      8u
+#define GPSMAP_BANNER_TICKS      100u  /* status capsules: 2 s of 20 ms ticks */
 
 typedef struct {
     uint32_t data_offset, data_end;
     int32_t home_x, home_y;
     int32_t north, west, south, east;
     uint16_t columns, rows, meters_per_pixel;
+    uint8_t magnify;   /* 1: also shown at twice its scale (zoom_shift) */
 } level_t;
 
 extern const app_api_t *A;
@@ -57,6 +61,8 @@ extern level_t levels[GPS_MAP_LEVEL_COUNT_MAX];
 extern uint16_t columns, rows;
 extern int32_t view_x, view_y;
 extern uint8_t level, level_count;
+extern uint8_t zoom_shift;     /* 1: one stored pixel is drawn 2 x 2 */
+extern uint8_t banner_ticks;   /* status capsules shown while not 0 */
 extern uint8_t display_options;
 extern uint16_t dictionary_size;
 extern uint16_t dictionary_count;
@@ -73,14 +79,15 @@ extern uint8_t trail_count, trail_head;
 
 void gpsmap_flash_read(uint32_t address, void *buffer, uint16_t size);
 uint8_t gpsmap_character(uint16_t code);
+uint8_t gpsmap_scale(uint8_t value, uint8_t edge);
 bool gpsmap_render_geometry_tile(int32_t tile_left, int32_t tile_top,
                                  int32_t screen_left, int32_t screen_top);
-void gpsmap_render_finish(void);
 bool gpsmap_render_buildings_tile(int32_t tile_left, int32_t tile_top,
                                   int32_t screen_left, int32_t screen_top);
 bool gpsmap_render_overlay_tile(int32_t tile_left, int32_t tile_top,
                                 int32_t screen_left, int32_t screen_top);
 void gpsmap_render_trail(void);
+void gpsmap_render_chrome(void);
 void gpsmap_toggle_marker(void);
 bool gpsmap_navigate(uint8_t key, bool reverse);
 bool gpsmap_follow(void);

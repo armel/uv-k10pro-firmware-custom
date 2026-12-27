@@ -16,6 +16,8 @@ level_t levels[GPS_MAP_LEVEL_COUNT_MAX];
 uint16_t columns, rows;
 int32_t view_x, view_y;
 uint8_t level, level_count;
+uint8_t zoom_shift;
+uint8_t banner_ticks;
 uint8_t display_options;
 uint16_t dictionary_size;
 uint16_t dictionary_count;
@@ -67,6 +69,15 @@ uint8_t gpsmap_character(uint16_t code)
     if (code == 39u) return '.';
     if (code == 40u) return '/';
     return 0u;
+}
+
+/* A tile coordinate on the screen scale. The last pixel of a doubled tile also
+ * covers its second half, so a line still meets the next tile. */
+__attribute__((noinline))
+uint8_t gpsmap_scale(uint8_t value, uint8_t edge)
+{
+    if (!zoom_shift) return value;
+    return (uint8_t)(value + value + (value == edge));
 }
 
 #if 0 /* The shared v13 decoder is compiled as leaf6. */
@@ -655,8 +666,8 @@ static bool render_map(void)
  * already drawn, while avoiding the former three complete decoding passes. */
 static bool render_tiles(int32_t left, int32_t top)
 {
-    const int32_t right = left + 127;
-    const int32_t bottom = top + 63;
+    const int32_t right = left + (128 >> zoom_shift) - 1;
+    const int32_t bottom = top + (64 >> zoom_shift) - 1;
     const uint16_t first_row = (uint16_t)(top >> 6);
     const uint16_t last_row = (uint16_t)(bottom >> 6);
     const uint16_t first_column = (uint16_t)(left >> 7);
@@ -685,12 +696,13 @@ static bool render_tiles(int32_t left, int32_t top)
 
 static bool render_map(void)
 {
-    const int32_t left = view_x - 64, top = view_y - 32;
+    const int32_t left = view_x - (64 >> zoom_shift);
+    const int32_t top = view_y - (32 >> zoom_shift);
     A->display_clear();
     A->status_clear();
     return render_tiles(left, top) &&
-           A->leaf_load(GPSMAP_LEAF_TRAIL) && (gpsmap_render_trail(), true) &&
-           A->leaf_load(GPSMAP_LEAF_RENDER) && (gpsmap_render_finish(), true);
+           A->leaf_load(GPSMAP_LEAF_CHROME) && (gpsmap_render_chrome(), true) &&
+           A->leaf_load(GPSMAP_LEAF_TRAIL) && (gpsmap_render_trail(), true);
 }
 
 /* Return a pixel position without pulling 64-bit division code into the app. */
@@ -734,6 +746,15 @@ static void display_error(void)
     A->blit_full();
 }
 
+static bool loaded;
+
+static void refresh(void)
+{
+    if (!loaded || render_map()) return;
+    loaded = false;
+    display_error();
+}
+
 __attribute__((section(".text.entry"), used))
 void app_main(const app_api_t *api)
 {
@@ -742,9 +763,10 @@ void app_main(const app_api_t *api)
     trail_count = trail_head = 0u;
     A->backlight_on();
     A->battery_sample();
-    bool loaded = A->leaf_load(GPSMAP_LEAF_LOADER) && gpsmap_load_map();
-    if (loaded) loaded = render_map();
-    if (!loaded) display_error();
+    banner_ticks = GPSMAP_BANNER_TICKS;
+    loaded = A->leaf_load(GPSMAP_LEAF_LOADER) && gpsmap_load_map();
+    if (loaded) refresh();
+    else display_error();
 
     uint8_t previous = APP_KEY_INVALID;
     uint8_t battery_ticks = 0u;
@@ -766,9 +788,11 @@ void app_main(const app_api_t *api)
             } else {
                 const bool reverse = f_armed;
                 f_armed = false;
-                if (loaded && navigate(key, reverse) && !render_map()) {
-                    loaded = false;
-                    display_error();
+                if (loaded && navigate(key, reverse)) {
+                    /* Scrolling uses the whole screen; the other keys show
+                     * the capsules, for the new zoom or display mode. */
+                    banner_ticks = scroll ? 0u : GPSMAP_BANNER_TICKS;
+                    refresh();
                 }
                 repeat_ms = scroll ? NAV_REPEAT_DELAY_MS : 0u;
             }
@@ -777,10 +801,7 @@ void app_main(const app_api_t *api)
                 repeat_ms -= INPUT_TICK_MS;
             else {
                 navigate(key, false);
-                if (!render_map()) {
-                    loaded = false;
-                    display_error();
-                }
+                refresh();
                 repeat_ms = NAV_REPEAT_MS;
             }
         }
@@ -788,17 +809,19 @@ void app_main(const app_api_t *api)
         if (loaded && (display_options & GPSMAP_OPT_FOLLOW) &&
             ++follow_ticks >= (1000u / INPUT_TICK_MS)) {
             follow_ticks = 0u;
-            if (A->leaf_load(GPSMAP_LEAF_NAVIGATION) && gpsmap_follow() && !render_map()) {
-                loaded = false;
-                display_error();
-            }
+            if (A->leaf_load(GPSMAP_LEAF_NAVIGATION) && gpsmap_follow()) refresh();
         }
         if (++battery_ticks >= 250u) {
             battery_ticks = 0u;
             A->battery_sample();
-            A->draw_battery();
-            A->blit_status();
+            /* The map uses the status line: its battery is drawn with the
+             * capsules only. */
+            if (!loaded) {
+                A->draw_battery();
+                A->blit_status();
+            }
         }
+        if (banner_ticks && --banner_ticks == 0u) refresh();
         if (loaded && ++marker_ticks >= (MARKER_BLINK_MS / INPUT_TICK_MS)) {
             marker_ticks = 0u;
             if (A->leaf_load(GPSMAP_LEAF_TRAIL)) gpsmap_toggle_marker();

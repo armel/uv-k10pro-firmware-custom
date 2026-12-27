@@ -53,9 +53,9 @@ static int32_t view_position(int32_t value, int32_t minimum, int32_t maximum,
 
 static void clamp_view(void)
 {
-    const int32_t left = 64;
+    const int32_t left = 64 >> zoom_shift;
     const int32_t right = (int32_t)columns * 128 - left;
-    const int32_t top = 32;
+    const int32_t top = 32 >> zoom_shift;
     const int32_t bottom = (int32_t)rows * 64 - top;
     if (view_x < left) view_x = left;
     if (view_x > right) view_x = right;
@@ -117,6 +117,28 @@ static void select_level(uint8_t next)
     clamp_view();
 }
 
+/* One zoom step. A level that can be magnified counts for two: twice its
+ * scale, then its own. */
+static void zoom(bool closer)
+{
+    uint8_t next = level;
+    if (closer) {
+        if (!zoom_shift && levels[level].magnify) {
+            zoom_shift = 1u;
+        } else {
+            next = level ? level - 1u : level_count - 1u;
+            zoom_shift = 0u;
+        }
+    } else if (zoom_shift) {
+        zoom_shift = 0u;
+    } else {
+        next = level + 1u < level_count ? level + 1u : 0u;
+        zoom_shift = levels[next].magnify;
+    }
+    if (next != level) select_level(next);
+    else clamp_view();
+}
+
 bool gpsmap_navigate(uint8_t key, bool reverse)
 {
     int8_t dx = 0;
@@ -140,10 +162,7 @@ bool gpsmap_navigate(uint8_t key, bool reverse)
         return true;
     }
     if (key == APP_KEY_STAR) {
-        if (reverse)
-            select_level(level > 0u ? level - 1u : level_count - 1u);
-        else
-            select_level(level + 1u < level_count ? level + 1u : 0u);
+        zoom(reverse);
         if (display_options & GPSMAP_OPT_FOLLOW) gpsmap_follow();
         return true;
     }
@@ -166,8 +185,9 @@ bool gpsmap_navigate(uint8_t key, bool reverse)
     else if (key >= APP_KEY_7) dy = 1;
 
     display_options &= (uint8_t)~GPSMAP_OPT_FOLLOW;
-    view_x += dx * 2;
-    view_y += dy * 2;
+    /* 2 pixels of the screen at either scale. */
+    view_x += dx * (2 >> zoom_shift);
+    view_y += dy * (2 >> zoom_shift);
     clamp_view();
     return true;
 }
