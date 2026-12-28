@@ -8,14 +8,16 @@
  * SSB patch. The tuning step is user-selectable: 1 / 5 / 10 / 25 / 50 /
  * 100 kHz in AM, and 10 Hz .. 5 kHz (BFO + VFO carry) in SSB/CW. 0 cycles
  * AM -> USB -> LSB -> CW, UP/DOWN tunes by the step, F cycles the step, * types
- * a frequency, MENU shows the help pages, EXIT/PTT quit. The
+ * a frequency, SIDE1/SIDE2 change the band, VM opens the memories and the presets,
+ * 9 calibrates, MENU shows the help pages, EXIT/PTT quit. The
  * frequency, mode and step are remembered. (FM was removed: this is not a broadcast app.)
  *
  * Paged form: this file is the resident root (bit-bang I2C driver, receiver
  * engine, key loop, shared state). The screen lives in leaf_ui.c and the
- * BW/SM/AVC, direct-entry, S-meter and config code in leaf_ctl.c, each swapped
- * into the overlay window (leaf_cw.c, the CW decoder, is unbuilt). The split makes room for later leaves (memories, bands) without
- * growing the resident root past the 4 KiB overlay.
+ * BW/SM/AVC, direct-entry, S-meter and config code in leaf_ctl.c, the memories and
+ * presets in leaf_list.c and leaf_mem.c, the tuning in leaf_tune.c, the calibration in
+ * leaf_cal.c, each swapped
+ * into the overlay window (leaf_cw.c, the CW decoder, is unbuilt).
  */
 #include "hf_app.h"
 #include "patch_map.h"   /* generated: patch split (asset + data leaves) + cmd_0x15 */
@@ -29,12 +31,14 @@ uint8_t ssb;                          /* 0 = AM, 1 = USB, 2 = LSB, 3 = CW */
 uint16_t freq;                        /* tuned frequency in kHz */
 uint8_t stepIdx;                      /* step index 0..5 -> stepKHz[] */
 uint8_t entry;                        /* direct-entry mode: 0 off, 1 typing a kHz value */
+uint8_t list,ask,sel[2];             /* the memories and presets (leaf_mem.c) */
 uint8_t help;                         /* help screen (MENU): 0 off, else the page shown */
 uint32_t ekhz;                        /* accumulated kHz value during direct entry */
 uint8_t err;                          /* 0 ok, 1 no ACK, 2 CTS timeout, 3 wrong part */
 uint8_t st;                           /* last status byte */
 const uint8_t stepKHz[6]={1u,5u,10u,25u,50u,100u};
 int16_t bfo;                          /* SSB/CW fine-tune offset in Hz (0 in AM); carried into freq at +/-1 kHz */
+int16_t cal;                          /* crystal correction (leaf_cal.c), 0 = none */
 const uint16_t stepHz[6]={10u,50u,100u,500u,1000u,5000u}; /* SSB/CW tuning steps in Hz (BFO + VFO carry) */
 uint8_t bwIdx=1u;                     /* bandwidth index in the current mode's set (narrow->wide), clamped on mode change */
 uint8_t smIdx=1u;                     /* soft-mute level: 0 off, 1 (10 dB), 2 (20 dB) */
@@ -153,8 +157,8 @@ void tune(void){
 }
 
 /* Effective BFO sent to the chip = the CW tone offset (CW only) + the fine-tune
- * offset, both in Hz. Resident: the fine-tuning loop and the UI leaf both call it. */
-void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)));}
+ * offset + the calibration at this frequency, all in Hz. Resident: the fine-tuning loop and the UI leaf both call it. */
+void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)+(((int32_t)freq*cal)>>14)));}
 
 /* Bandwidth + soft mute (BAND / blue SIDE3) live in the CTL leaf: hf_dsp() cycles
  * them and writes the Si4732 properties. Their apply is only needed at power-up
@@ -167,7 +171,7 @@ void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)));}
  * leaf adds the meter and blits. CTL stays resident afterwards, so the key
  * handlers (hf_dsp / hf_entry) and the periodic meter refresh call it without
  * a reload. */
-static void draw(void){A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter();}
+static void draw(void){if(list){A->leaf_load(LEAF_LIST);hf_show();return;}A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter();}
 
 static void power_up(void){
  GB(0x18)=SCL|SDA;sda_out(true);A->delay_ms(10);       /* bus idle high */
@@ -206,6 +210,14 @@ static void reband(void){
  power_up();
 }
 
+/* The state (ssb, freq, bfo, bwIdx) has changed: the chip follows. po: ssb before. */
+static void retune(uint8_t po){
+ if(!po!=!ssb){reband();return;}                           /* AM<->SSB: power-cycle (reloads the patch and shows SSB INIT when entering SSB) */
+ A->leaf_load(LEAF_CTL);hf_dsp(0);                         /* same family: bw/sm, BFO, tune, no power-cycle */
+ if(ssb)setbfo();
+ tune();
+}
+
 void clampf(int32_t f){
  if(f<(int32_t)AM_LO)f=AM_LO;else if(f>(int32_t)AM_HI)f=AM_HI;  /* continuous, no gaps */
  amFreq=freq=(uint16_t)f;
@@ -240,6 +252,12 @@ void app_main(const app_api_t *api){
    A->backlight_update();continue;}
   bool step=(k==APP_KEY_UP||k==APP_KEY_DOWN)&&(fresh||(int32_t)(now-rep)>=0);
   if(step&&!fresh)rep=now+150;
+  if(list||(fresh&&k==APP_KEY_K10_VM)){                         /* 2.14: VM memories and presets */
+   if(step||(fresh&&k!=APP_KEY_INVALID)){
+    const uint8_t po=ssb;
+    A->leaf_load(LEAF_MEM);if(hf_list(k))retune(po);
+    draw();}
+   A->backlight_update();continue;}
   if(fresh&&(k==APP_KEY_EXIT||k==APP_KEY_PTT))break;
   if(fresh&&k==APP_KEY_STAR){entry=1;ekhz=0;draw();continue;}          /* '*' : direct kHz entry */
   if(fresh&&k==APP_KEY_F){if(++stepIdx>=NSTEP)stepIdx=0;draw();continue;} /* F : cycle the step */
@@ -251,28 +269,19 @@ void app_main(const app_api_t *api){
    ssb=(uint8_t)((ssb+1)&3u);                             /* AM -> USB -> LSB -> CW -> AM */
    bfo=0;                                                 /* start every mode centered on the kHz grid */
    freq=amFreq;
-   if(po&&ssb){hf_dsp(0);setbfo();tune();} /* within SSB family (USB/LSB/CW): reconfig bw/sm + BFO, re-tune, no power-cycle */
-   else reband();                                         /* AM<->SSB: power-cycle (reloads the patch and shows SSB INIT when entering SSB) */
+   retune(po);
    draw();continue;}                                      /* draw() reloads the leaves reband's patch stream clobbered */
+  if(fresh){                                                    /* 2.14: SIDE1/SIDE2 band, 9 calibration */
+   const uint8_t po=ssb;const bool side=k==APP_KEY_SIDE1||k==APP_KEY_SIDE2;
+   if(side||k==APP_KEY_9){
+    A->leaf_load(side?LEAF_TUNE:LEAF_CAL);
+    if(side)hf_band(k==APP_KEY_SIDE1);else hf_cal(false);
+    retune(po);
+    if(!side&&!err){A->leaf_load(LEAF_CAL);hf_cal(true);A->leaf_load(LEAF_CTL);hf_cfg(1);} /* the calibration is saved at once */
+    draw();continue;}
+  }
   if(step){                                                     /* UP/DOWN by the selected step */
-   int32_t dir=(k==APP_KEY_UP?1:-1);err=0;
-   if(ssb){                                                     /* SSB/CW: fine via BFO (Hz), carry into the 1 kHz VFO */
-    int32_t nb=(int32_t)bfo+dir*(int32_t)stepHz[stepIdx],df=0;
-    /* The BFO roams +/- BFO_WIN Hz before the VFO is retuned. Each retune makes
-     * the SSB AVC swell loud then settle (2.10 diag on air: fewer retunes is what
-     * helps). A retune lands the BFO on the far side, about BFO_LAND Hz the other
-     * way, so the next retune in the same direction is ~BFO_WIN+BFO_LAND
-     * (25 kHz) away, while turning back leaves BFO_WIN-BFO_LAND (5 kHz). */
-    if(nb>=BFO_WIN){while(nb>-BFO_LAND){nb-=1000;df++;}}       /* up: land in -11000..-10000 */
-    else if(nb<=-BFO_WIN){while(nb<BFO_LAND){nb+=1000;df--;}}  /* down: land in 10000..11000 */
-    bfo=(int16_t)nb;
-    if(df){                                                     /* VFO moved: retune (rare, see BFO_WIN). The AVC swell after it was isolated on air in 2.5; an AVC max-gain clamp (2.3), an AGC freeze (2.4) and a longer mute (2.10) did not help, fewer retunes did. */
-     prop(0x4000,0);                                           /* RX_VOLUME = 0: mute the retune click */
-     clampf((int32_t)freq+df);tune();setbfo();                 /* tune() waits for STC; the new BFO goes in before the unmute */
-     prop(0x4000,63);                                          /* RX_VOLUME restored */
-    }
-    setbfo();                                                   /* always refresh the fine offset */
-   }else{clampf((int32_t)freq+dir*(int32_t)STEP_KHZ());tune();} /* AM: whole-kHz VFO step */
+   A->leaf_load(LEAF_TUNE);hf_step(k==APP_KEY_UP?1:-1);
    draw();
   }
   if(err==0&&now-last>=300){last=now;hf_meter();}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. (CW decoder deactivated: CW is an aural mode drawn here like AM/USB/LSB; to restore see build.sh + hf_app.h LEAF_CW/hf_cw) */

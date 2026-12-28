@@ -35,6 +35,9 @@ S ||||||||||||.........     S-meter
 | `BAND` | cycle the receive bandwidth |
 | blue `SIDE3` | cycle the soft mute: off / 10 dB / 20 dB |
 | `A/B` | SSB/CW AVC on / off |
+| `SIDE1` / `SIDE2` | next band up / down (see [Band jump](#band-jump-side1-side2)) |
+| `VM` | memories, `VM` again for the presets (see [Memories and presets](#memories-and-presets-vm)) |
+| `9` | calibrate the frequency (see [Calibration](#calibration-9)) |
 | `*` | direct frequency entry in kHz (type, then `*` to validate, `EXIT` to cancel) |
 | `EXIT` / `PTT` | quit (cancels a direct entry first) |
 
@@ -51,7 +54,45 @@ S ||||||||||||.........     S-meter
 | 5 | 50 kHz | 1 kHz |
 | 6 | 100 kHz | 5 kHz |
 
-In USB/LSB/CW the fine part of the frequency is the Si4732 BFO; the tuner itself stays on a 1 kHz grid. The BFO covers up to 15 kHz either side of the tuner before whole kHz are carried into it and the chip retunes. The retune places the BFO about 10 kHz on the other side, so after it you can keep tuning about 25 kHz in the same direction, or turn back about 5 kHz, before the next one. The retune itself is muted: you hear a very short gap, then, with AVC on, a brief swell (see [AVC](#avc-ab)).
+In USB/LSB/CW the fine part of the frequency is the Si4732 BFO; the tuner itself stays on a 1 kHz grid. The BFO covers up to 14 kHz either side of the tuner before whole kHz are carried into it and the chip retunes. The retune places the BFO about 10 kHz on the other side, so after it you can keep tuning about 24 kHz in the same direction, or turn back about 4 kHz, before the next one. The retune itself is muted: you hear a very short gap, then, with AVC on, a brief swell (see [AVC](#avc-ab)).
+
+## Band jump (`SIDE1`, `SIDE2`)
+
+In AM the keys go through the broadcast bands, in USB/LSB/CW through the amateur bands, so a jump never reloads the SSB patch. After the last band comes the first.
+
+- **AM**: the first channel of the band.
+- **USB / LSB**: a frequency in the voice part of the band. The sideband follows the usual practice: LSB below 10 MHz, USB above and on 60 m. The 30 m band has no voice part: 10136 kHz, USB.
+- **CW**: 10 kHz above the bottom of the band.
+
+## Memories and presets (`VM`)
+
+`VM` opens the 40 memories, `VM` again the presets. The receiver keeps playing.
+
+| Key | Memories | Presets |
+|-----|----------|---------|
+| `UP` / `DOWN` | move (hold to repeat) | same |
+| `MENU` | tune to it and close | same |
+| `F` | save the current station here; a used memory asks for `F` again | |
+| `*` | delete, asks for `*` again | |
+| `VM` | go to the presets | back to the memories |
+| `EXIT` / `PTT` | close | same |
+
+A memory holds the frequency (to 10 Hz), the mode, the bandwidth and the step.
+
+**Updating or reinstalling the app erases the memories**: the firmware clears an app's storage when it installs it. Write down the ones you want to keep first.
+
+The presets are fixed (`PRESETS` in `gen_assets.py`): the IARU emergency centres of activity (80 m and 40 m are those of Region 1), the maritime voice distress channels, the aeronautical search and rescue frequencies, VOLMET aviation weather (Shannon and RAF), and the RWM and WWV time signals.
+
+## Calibration (`9`)
+
+Corrects the error of the Si4732's crystal in USB/LSB/CW. AM is not affected: it is tuned by whole kHz.
+
+1. In AM, tune to a strong broadcast station, preferably above 9 MHz: the higher the frequency, the finer the correction. Broadcast stations are exactly on a whole kHz.
+2. Press `9`. The app goes to USB on the nearest whole kHz.
+3. Press `0` to switch between USB and LSB. If the voice or music has a different pitch in the two, adjust with `UP` / `DOWN` (10 Hz a step) until both sound the same.
+4. `MENU` saves, `EXIT` cancels, `*` goes back to no correction.
+
+One calibration is enough for all bands: the correction is stored in proportion to the frequency. The limit is 61 ppm (1.6 kHz at 26 MHz).
 
 ## Bandwidth, soft mute, AVC
 
@@ -86,7 +127,7 @@ What to use: SM1 or SM2 for relaxed listening or tuning across the band, where i
 
 Automatic volume control: keeps the audio at a similar level whether the station is strong or weak, and smooths out fading.
 
-- `AVC1` (on, the default): weak and fading stations come out louder and steadier. Drawback: each retune makes the volume swell loud for a moment, then settle (the AVC overreacts to the short retune gap). Since 2.11 a retune only happens every 15 to 25 kHz of tuning (see [Step](#step)), so you rarely hear it.
+- `AVC1` (on, the default): weak and fading stations come out louder and steadier. Drawback: each retune makes the volume swell loud for a moment, then settle (the AVC overreacts to the short retune gap). Since 2.11 a retune only happens every 14 to 24 kHz of tuning (see [Step](#step)), so you rarely hear it.
 - `AVC0` (off): no swell at all, but weak stations come out much quieter: the Si4732 audio is a low-level analog output, and without AVC nothing makes up for a weak signal.
 
 What to use: leave it on. Switch it off only if the swell bothers you while sweeping a whole band.
@@ -103,11 +144,13 @@ The patch is Silicon Labs proprietary firmware, redistributed by the community t
 
 An on-screen Morse decoder (`leaf_cw.c`: Goertzel tone detector at 700 Hz, adaptive envelope, dit/dah timing) was built and tested on air, then deactivated in 2.1: the CW signals heard on this receiver sit too deep in the noise to be decoded reliably. The Si4732 offers no audio filter below 500 Hz and the receive audio is analog (Si4732 to the audio amplifier), so the MCU cannot filter what it decodes or what you hear.
 
-`leaf_cw.c` stays in the tree but is not built. Restoring it is documented in `build.sh` and `hf_app.h`; note that the patch data leaves follow the code leaves, so `PATCH_FIRST_LEAF_ID` in `gen_assets.py` must go to 3 when CW comes back as leaf 2.
+`leaf_cw.c` stays in the tree but is not built. Restoring it is documented in `build.sh` and `hf_app.h`; note that the patch data leaves follow the code leaves, so `PATCH_FIRST_LEAF_ID` in `gen_assets.py` must go to 7 when CW comes back as leaf 6.
 
 ## Persistence
 
-The mode, the last frequency, the step position, the bandwidth, the soft mute level and the AVC setting are saved through the config proxy (7 bytes) and restored on the next launch.
+The mode, the last frequency, the step position, the bandwidth, the soft mute level, the AVC setting and the calibration are saved through the config proxy (9 bytes) and restored on the next launch. The settings of older versions are kept.
+
+The memories are one 240-byte record in the app's log area (8 KB), written again at each change.
 
 ## Build
 
@@ -117,14 +160,22 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 ./compile-app.sh hf
 ```
 
-Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus two code leaves swapped into a shared overlay window:
+Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus six code leaves swapped into a shared overlay window:
 
 - `leaf_ui.c` (id 0): the screen, drawn on each key press;
-- `leaf_ctl.c` (id 1): bandwidth / soft mute / AVC, direct entry, the S-meter and the config. It is the leaf that stays loaded while the receiver idles, so the 300 ms S-meter refresh reloads nothing.
+- `leaf_ctl.c` (id 1): bandwidth / soft mute / AVC, direct entry, the S-meter and the config. It is the leaf that stays loaded while the receiver idles, so the 300 ms S-meter refresh reloads nothing;
+- `leaf_list.c` (id 2): the screen of the memories and presets;
+- `leaf_mem.c` (id 3): their keys, and the storage of the memories;
+- `leaf_tune.c` (id 4): the tuning step and the band jump;
+- `leaf_cal.c` (id 5): the calibration.
 
-The band table (25 entries, 300 B) and the help text (2 pages of 6 lines, 384 B) sit at the start of the asset area. The SSB patch follows them, then continues in four raw data leaves (ids 2 to 5) that the root streams through the same window.
+The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 6 to 10) that the root streams through the same window.
 
 Current footprint (2.13): HF.app 9711 B plus 3839 B of assets. Root 2684 / 2896 B, UI leaf 1185 / 1200 B (window `LEAF_WIN_SIZE` 0x4B0, tight), CTL leaf 1047 / 1200 B.
+
+## Test
+
+`python3 test/test_hf.py` runs the real app code on a computer against a simulated firmware and Si4732 (build the app once first, it needs the SSB patch). With Pillow installed it also writes the screens to `test/out/`.
 
 ---
 

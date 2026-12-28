@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLOCK = 7                                              # 7 payload bytes per 8-byte patch line
 ASSET_MAX = cdefine("app_overlay.h", "APP_ASSET_MAX")  # header-sector asset area (3840 B)
 WIN = int(os.environ.get("HF_LEAF_WIN", "0x420"), 0)   # leaf window, from build.sh
-PATCH_FIRST_LEAF_ID = 2                                # leaves 0,1 are code (UI, CTL); patch follows. Seek removed (2.9). CW decoder deactivated (v2.1): if restored as leaf 2, set this to 3
+PATCH_FIRST_LEAF_ID = 6                                # leaves 0 to 5 are code (hf_app.h); patch follows. CW decoder deactivated (v2.1): if restored as leaf 6, set this to 7
 
 content_bin = os.path.join(HERE, "patch_ssb_content.bin")
 cmd15_bin = os.path.join(HERE, "patch_ssb_cmd15.bin")
@@ -34,9 +34,12 @@ if len(content) % BLOCK:
     sys.exit("patch content %d B is not a multiple of %d" % (len(content), BLOCK))
 nblk = len(content) // BLOCK
 
-# Band names shown in the status bar (2.7): lo kHz, hi kHz (uint16 LE), 8-char
-# name NUL padded = 12 B each. First match wins (40m HAM before 41m BC at 7200).
+# Band names shown in the status bar (2.7): lo kHz, hi kHz, start
+# kHz (uint16 LE), 8-char name NUL padded = 14 B each, in frequency order. First match wins (40m HAM before 41m BC at 7200).
 # HF broadcast bands per ITU, amateur bands per IARU Region 1.
+# start (2.14): where the band jump goes. An amateur band: a frequency of its voice
+# part, given here (30m has none: its USB data frequency), stored with bit 15 set.
+# A broadcast band: its first channel.
 BANDS = [
     (150, 285, "LW BC"), (520, 1710, "MW BC"), (1810, 2000, "160m HAM"),
     (2300, 2495, "120m BC"), (3200, 3400, "90m BC"), (3500, 3800, "80m HAM"),
@@ -47,6 +50,28 @@ BANDS = [
     (17480, 17900, "16m BC"), (18068, 18168, "17m HAM"), (18900, 19020, "15m BC"),
     (21000, 21450, "15m HAM"), (21450, 21850, "13m BC"), (24890, 24990, "12m HAM"),
     (25670, 26100, "11m BC"),
+]
+HAM_START = {"160m HAM": 1850, "80m HAM": 3700, "60m HAM": 5354, "40m HAM": 7100, "30m HAM": 10136,
+             "20m HAM": 14200, "17m HAM": 18130, "15m HAM": 21250, "12m HAM": 24950}
+def start(lo, name):
+    if name.endswith("HAM"):
+        return HAM_START[name] | 0x8000
+    return {150: 153, 520: 531}.get(lo, lo)
+
+# Presets (VM twice), 2.14: kHz, mode, name of 16 chars at most = 20 B each.
+# IARU emergency centres of activity (Region 1 band plan; 14300 and up are
+# worldwide), GMDSS voice distress channels (47 CFR 80.1077), aeronautical search
+# and rescue, VOLMET weather, time signals.
+PRESETS = [
+    (3760, "LSB", "EMERGENCY 80m"), (7110, "LSB", "EMERGENCY 40m"), (14300, "USB", "EMERGENCY 20m"),
+    (18160, "USB", "EMERGENCY 17m"), (21360, "USB", "EMERGENCY 15m"),
+    (2182, "USB", "SEA DISTRESS"), (4125, "USB", "SEA DISTRESS"), (6215, "USB", "SEA DISTRESS"),
+    (8291, "USB", "SEA DISTRESS"), (12290, "USB", "SEA DISTRESS"), (16420, "USB", "SEA DISTRESS"),
+    (3023, "USB", "AIR RESCUE"), (5680, "USB", "AIR RESCUE"),
+    (3413, "USB", "VOLMET SHANNON"), (5505, "USB", "VOLMET SHANNON"), (8957, "USB", "VOLMET SHANNON"),
+    (13264, "USB", "VOLMET SHANNON"), (5450, "USB", "VOLMET RAF"), (11253, "USB", "VOLMET RAF"),
+    (4996, "CW", "TIME RWM"), (9996, "CW", "TIME RWM"), (14996, "CW", "TIME RWM"),
+    (5000, "AM", "TIME WWV"), (10000, "AM", "TIME WWV"), (15000, "AM", "TIME WWV"), (20000, "AM", "TIME WWV"),
 ]
 # Help pages (MENU), 2.8: HELP_LINES lines of 32 B (31 chars + NUL) per page,
 # drawn in the 3x5 font (4 px a char: 31 chars = 124 px). The page count is
@@ -63,16 +88,32 @@ HELP = [
     "       then * OK, EXIT cancel",
     "MENU   This help",
     "EXIT   Quit (PTT too)",
+    "VM     Memories, presets",
+    "9      Calibrate the frequency",
+    "SIDE1  Next band up",
+    "SIDE2  Next band down",
+    "       AM: broadcast bands",
+    "       USB LSB CW: HAM bands",
 ]
 for line in HELP:
     if len(line) > 31:
         sys.exit("help line over 31 chars: %r" % line)
+# The bottom line of the memories, of the presets, then what leaf_mem.c asks or tells.
+HINTS = ["MENU go F save * del VM presets", "MENU go  VM memories  EXIT",
+         "REPLACE IT? F AGAIN", "DELETE IT? * AGAIN", "NOT SAVED"]
 HELP += [""] * (-len(HELP) % HELP_LINES)
 helpbin = b"".join(line.encode().ljust(32, b"\0") for line in HELP)
-bands = b"".join(struct.pack("<HH8s", lo, hi, n.encode()) for lo, hi, n in BANDS)
+hints = b"".join(line.encode().ljust(32, b"\0") for line in HINTS)
+assert len(hints) == 32 * len(HINTS)
+bands = b"".join(struct.pack("<HHH8s", lo, hi, start(lo, n), n.encode()) for lo, hi, n in BANDS)
+assert BANDS == sorted(BANDS)
+presets = b"".join(struct.pack("<HB17s", khz, ("AM", "USB", "LSB", "CW").index(m), n.encode()) for khz, m, n in PRESETS)
+for khz, m, n in PRESETS:
+    if len(n) > 16 or not 150 <= khz <= 26100:
+        sys.exit("bad preset: %r" % n)
 
 # Asset area: band table, cmd_0x15 table, then as many whole content blocks as fit.
-asset_blk = (ASSET_MAX - len(bands) - len(helpbin) - len(cmd15)) // BLOCK
+asset_blk = (ASSET_MAX - len(bands) - len(presets) - len(hints) - len(helpbin) - len(cmd15)) // BLOCK
 asset_blk = min(asset_blk, nblk)
 asset_bytes = content[:asset_blk * BLOCK]
 rem = content[asset_blk * BLOCK:]
@@ -94,9 +135,11 @@ while off < rem_blk:
     nleaf += 1
     off += n
 
-# App asset blob: BANDS at offset 0, then HELP, CMD15, PATCH_ASSET.
+# App asset blob: BANDS at offset 0, then PRESETS, HINTS, HELP, CMD15, PATCH_ASSET.
 a = Assets('HF')
 a.prefix('BANDS', bands)
+a.prefix('PRESETS', presets)
+a.prefix('HINTS', hints)
 a.prefix('HELP', helpbin)
 a.prefix('CMD15', cmd15)
 a.prefix('PATCH_ASSET', asset_bytes)
@@ -113,7 +156,7 @@ m = ["/* GENERATED by gen_assets.py - DO NOT COMMIT - DO NOT EDIT.",
      "#define PATCH_ASSET_BLOCKS  %uu   /* first blocks, read by asset_read at PATCH_ASSET */" % asset_blk,
      "#define PATCH_MAX_LEAF_BLK  %uu   /* blocks per data leaf (last one may hold fewer) */" % max_leaf_blk,
      "#define PATCH_LEAF_COUNT    %uu" % nleaf,
-     "#define PATCH_FIRST_LEAF_ID %uu   /* leaf id of patch_leaf0 (UI=0, CTL=1; CW decoder deactivated) */" % PATCH_FIRST_LEAF_ID,
+     "#define PATCH_FIRST_LEAF_ID %uu   /* leaf id of patch_leaf0, after the code leaves */" % PATCH_FIRST_LEAF_ID,
      "#define CMD_0X15_SIZE       %uu   /* cmd_0x15 entries at asset offset CMD15 (uint16 LE) */" % cmd15_size,
      "", "#endif /* PATCH_MAP_H */", ""]
 with open(os.path.join(HERE, "patch_map.h"), "w") as f:

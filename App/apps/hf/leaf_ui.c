@@ -58,14 +58,14 @@ void hf_draw(void){
  uint8_t ml=(uint8_t)((ssb==1||ssb==2)?3u:2u);
  A->print_inverse(md[ssb],16,0,true,true,(uint8_t)(16u+4u*ml)); /* mode chip in the status bar */
  {                                                             /* band name from the asset table */
-  struct{uint16_t lo,hi;char n[9];}b;b.n[8]=0;
-  for(uint16_t o=BANDS;o<BANDS+BANDS_LEN;o+=12u){
-   A->asset_read(o,&b,12u);
+  band_t b;b.n[8]=0;
+  for(uint16_t o=BANDS;o<BANDS+BANDS_LEN;o+=BAND_LEN){
+   A->asset_read(o,&b,BAND_LEN);
    if(freq>=b.lo&&freq<=b.hi){A->print_tiny(b.n,34,1,true,true);break;}
   }
  }
  /* frequency in 10 Hz units = kHz + BFO; bfo is a multiple of 10 within
-  * +/-15990 (BFO_WIN), shifted positive so the /10 stays unsigned
+  * +/-14990 (BFO_WIN), shifted positive so the /10 stays unsigned
   * (a signed one pulls in libgcc). */
  A->draw_frequency((uint32_t)freq*100u-2000u+(uint16_t)(bfo+20000)/10u,(uint8_t)(freq>=10000u?2u:15u),1u);
  if(!ssb)for(uint8_t x=SMALL_X;x<SMALL_X+14u;x++)A->fb[2][x]=0; /* AM: no 10 Hz digits */

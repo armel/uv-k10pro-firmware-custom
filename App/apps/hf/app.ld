@@ -34,7 +34,16 @@ SECTIONS {
     OVERLAY LEAF_WIN_VMA : NOCROSSREFS {
         .leaf0 { *leaf0.o(.text .text.* .rodata .rodata.*) }   /* UI: screen + dec */
         .leaf1 { *leaf1.o(.text .text.* .rodata .rodata.*) }   /* CTL: BW / soft mute / AVC, direct entry, S-meter, config */
+        .leaf2 { *leaf2.o(.text .text.* .rodata .rodata.*) }   /* LIST: memories, presets, screen */
+        .leaf3 { *leaf3.o(.text .text.* .rodata .rodata.*) }   /* MEM: their keys and storage */
+        .leaf4 { *leaf4.o(.text .text.* .rodata .rodata.*) }   /* TUNE: step, band jump */
+        .leaf5 { *leaf5.o(.text .text.* .rodata .rodata.*) }   /* CAL: calibration */
     } > APP
+
+    /* The memories (240 B, MEM_BYTES in hf_app.h) while LIST or MEM runs: the end of the window. */
+    PROVIDE(__mem_buf = LEAF_WIN_VMA + LEAF_WIN_SIZE - 240);
+    ASSERT(SIZEOF(.leaf2) <= LEAF_WIN_SIZE - 240, "HF LIST leaf overlaps the memories")
+    ASSERT(SIZEOF(.leaf3) <= LEAF_WIN_SIZE - 240, "HF MEM leaf overlaps the memories")
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }
 }

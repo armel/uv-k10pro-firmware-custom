@@ -82,20 +82,22 @@ void hf_meter(void){
  A->blit_status();A->blit_full();
 }
 
-/* Config, 7 bytes: c[0]=ssb, c[1..2]=amFreq (kHz), c[3]=stepIdx, c[4]=bwIdx,
- * c[5]=smIdx, c[6]=avc. Load (save=0) keeps the defaults for absent or out of
+/* Config, 9 bytes: c[0]=ssb, c[1..2]=amFreq (kHz), c[3]=stepIdx, c[4]=bwIdx,
+ * c[5]=smIdx, c[6]=avc, c[7..8]=cal (2.14). Load (save=0) keeps the defaults for absent or out of
  * range bytes (0xFF past a shorter, older config); save (1) writes only when a
  * byte differs from what is stored, so an unchanged exit costs no flash write. */
 void hf_cfg(uint8_t save){
- uint8_t o[7],c[7];A->cfg_load(o,7);
+ uint8_t o[9],c[9];A->cfg_load(o,9);
  if(!save){
   if(o[0]!=0xffu){ssb=(uint8_t)(o[0]&3u);amFreq=(uint16_t)(o[1]|(o[2]<<8));if(o[3]<NSTEP)stepIdx=o[3];
    if(o[4]<4u)bwIdx=o[4];                                  /* hf_dsp(0) clamps to the mode's step count */
    if(o[5]<3u)smIdx=o[5];
-   if(o[6]<2u)avc=o[6];}
+   if(o[6]<2u)avc=o[6];
+   cal=(int16_t)(o[7]|(o[8]<<8));
+   if(cal==-1||cal<-CAL_MAX||cal>CAL_MAX)cal=0;}           /* -1: erased, saved by an older version */
   if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;               /* default: 9.5 MHz (31 m) */
   freq=amFreq;return;
  }
- c[0]=ssb;c[1]=(uint8_t)amFreq;c[2]=(uint8_t)(amFreq>>8);c[3]=stepIdx;c[4]=bwIdx;c[5]=smIdx;c[6]=avc;
- for(uint8_t i=0;i<7u;i++)if(c[i]!=o[i]){A->cfg_save(c,7);break;}
+ c[0]=ssb;c[1]=(uint8_t)amFreq;c[2]=(uint8_t)(amFreq>>8);c[3]=stepIdx;c[4]=bwIdx;c[5]=smIdx;c[6]=avc;c[7]=(uint8_t)cal;c[8]=(uint8_t)(cal>>8);
+ for(uint8_t i=0;i<9u;i++)if(c[i]!=o[i]){A->cfg_save(c,9);break;}
 }

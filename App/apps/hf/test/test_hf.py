@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+# Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+# Licensed under the Apache License, Version 2.0 (Apache-2.0).
+"""Runs the real HF code on this computer: memories, presets, band jump,
+calibration, tuning. Needs a first build (the SSB patch). Screens: test/out/*.png
+(with Pillow)."""
+import concurrent.futures, json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP, OUT = os.path.dirname(HERE), os.path.join(HERE, "out")
+MENU, UP, DOWN, EXIT, STAR, F, PTT, SIDE2, SIDE1, VM, BAND, AB = 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 20
+AM, USB, LSB, CW = range(4)
+LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal"]
+fails = checks = 0
+
+
+def check(ok, what):
+    global fails, checks
+    checks += 1
+    if not ok:
+        fails += 1
+        if fails <= 6:
+            print("FAIL", what)
+
+
+def build():
+    os.makedirs(OUT, exist_ok=True)
+    for n in ("patch_ssb_content.bin", "patch_ssb_cmd15.bin"):
+        open(f"{OUT}/{n}", "wb").write(open(f"{APP}/{n}", "rb").read())
+    src = open(f"{APP}/gen_assets.py").read().replace("os.path.join(os.path.dirname(__file__), '..')", repr(os.path.dirname(APP)))
+    open(f"{OUT}/gen_assets.py", "w").write(src)
+    subprocess.run([sys.executable, "gen_assets.py", "hf_assets.bin", "hf_assets.h"], cwd=OUT, check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, HF_LEAF_WIN="0x4B0"))
+    fix = lambda s: s.replace('"../app_api.h"', '"app_api.h"').replace("extern uint8_t __mem_buf[];", "extern uint8_t *const mem_buf;\n#define __mem_buf mem_buf\nvoid host_in_leaf(unsigned n);")
+    for n in ("hf_app.h", "hf_mem.h", *(l + ".c" for l in LEAVES)):
+        s = fix(open(f"{APP}/{n}").read())
+        for i, l in enumerate(LEAVES):      # each entry point: its leaf is the one in the window
+            if n == l + ".c":
+                s, k = re.subn(r"(?m)^((?:void|bool) hf_\w+\([^)]*\)\{)", rf"\1host_in_leaf({i});", s)
+                assert k
+        open(f"{OUT}/{n}", "w").write(s)
+    s = open(f"{APP}/hf_app.c").read()      # the I2C driver is the only part replaced
+    s, k = re.subn(r"/\* ---- bit-bang I2C.*?\n}\n(?=\n/\* Force the BK4829)", "static uint32_t gb[16];\n#define GB(o) gb[(o)/4]\n#define SCL 1\n#define SDA 2\nstatic void sda_out(bool o){(void)o;}\nbool chip(const uint8_t*,unsigned,uint8_t*,unsigned,uint8_t*);\nbool cmd(const uint8_t *c,unsigned n,uint8_t *r,unsigned rn){return chip(c,n,r,rn,&st);}\n", s, flags=re.S)
+    s, m = re.subn(r"(?m)^void \*mem(set|cpy).*\n|^__attribute__\(\(noinline\)\)uint64_t __aeabi.*\n|^uint64_t __aeabi.*\n", "", s)
+    assert k == 1 and m == 4, (k, m)
+    open(f"{OUT}/hf_app.c", "w").write(s.replace('__attribute__((section(".text.entry"),used))', "").replace("#include \"hf_app.h\"", "#include <string.h>\n#include \"hf_app.h\""))
+    font = open(f"{APP}/../../font.c").read()
+    with open(f"{OUT}/fonts.h", "w") as f:
+        for name, new, w in (("gFontSmallBold", "font_bold", 6), ("gFont3x5", "font3x5", 3)):
+            body = re.search(r"uint8_t " + name + r"\[[^=]*=\s*(\{.*?\n\s*\});", font, re.S).group(1)
+            f.write(f"static const uint8_t {new}[][{w}] = {body};\n")
+    subprocess.run(["cc", "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-fcommon", "-w", "-D_Static_assert(...)=struct host_unused",
+                    "-I", OUT, "-I", os.path.dirname(APP), f"{HERE}/host.c", f"{OUT}/hf_app.c", *(f"{OUT}/{l}.c" for l in LEAVES), "-o", f"{OUT}/host"], check=True)
+
+
+class Radio:
+    def __init__(self, tag, keep=False):
+        self.tag, self.flash = tag, f"{OUT}/{tag}.flash"
+        if not keep and os.path.exists(self.flash):
+            os.remove(self.flash)
+        self.p = subprocess.Popen([f"{OUT}/host", self.flash], cwd=OUT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.read()
+
+    def read(self):
+        out = []
+        for l in self.p.stdout:
+            if l == ">\n":
+                break
+            out.append(l)
+        else:
+            self.p.wait()
+        bad = [l for l in out if not l.startswith(("STATE", "SCREEN", "END"))]
+        check(not bad, f"{self.tag}: {''.join(bad)[:900]}")
+        self.out = "".join(out)
+
+    def do(self, line):
+        self.p.stdin.write(line + "\n")
+        self.p.stdin.flush()
+        self.read()
+
+    def key(self, *keys):
+        for k in keys:
+            self.do(f"k {k}")
+        return self.state()
+
+    def state(self, png=None):
+        self.do("s")
+        self.hex = re.search("SCREEN (.*)", self.out)[1]
+        s = json.loads(re.search("STATE (.*)", self.out)[1])
+        if png:
+            shot(self.hex, png)
+        # What the chip plays is what the app shows.
+        if not s["err"]:
+            check(s["tuned"] == s["freq"] and s["vol"] == 63 and s["path"], f"{self.tag}: chip and app disagree {s}")
+            want = s["bfo"] + (700 if s["ssb"] == CW else 0) + (s["freq"] * s["cal"] >> 14)
+            check(s["ssb"] == AM or s["chipbfo"] == want and abs(want) < 16383, f"{self.tag}: BFO {s['chipbfo']}, not {want}")
+            check(s["arg1"] >> 6 == [0, 2, 1, 2][s["ssb"]], f"{self.tag}: sideband {s}")
+        return s
+
+    def end(self, line="k 13"):
+        self.do(line)
+        return self.out
+
+
+def shot(h, name):
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    b = bytes.fromhex(h)
+    im = Image.new("L", (128, 64), 255)
+    for l in range(8):
+        for x in range(128):
+            for y in range(8):
+                if b[l * 128 + x] >> y & 1:
+                    im.putpixel((x, l * 8 + y), 0)
+    im.resize((512, 256), 0).save(f"{OUT}/{name}.png")
+
+
+def typed(khz):
+    return [STAR, *(int(c) for c in str(khz)), STAR]
+
+
+def test_memories():
+    r = Radio("memories")
+    s = r.state("main")
+    check((s["ssb"], s["freq"]) == (AM, 9500), f"start {s}")
+    r.key(VM); s = r.state("mem-empty")
+    check(s["list"] == 1, "VM opens the memories")
+    check(r.key(MENU)["list"] == 1, "nothing to recall")
+    check(r.key(STAR)["ask"] == 0 and r.state()["log"] == 0, "nothing to delete")
+    check(r.key(F)["log"] == 1, "saved in the first one")
+    s = r.key(EXIT); check(s["list"] == 0 and s["freq"] == 9500, "closed, the app still runs")
+    r.key(0, 0); s = r.key(*typed(7110)); s = r.key(UP, UP, UP)       # LSB, step 10 kHz -> index 0..
+    lsb = s; check(s["ssb"] == LSB and s["patches"] == 1, f"LSB {s}")
+    r.key(BAND, VM, DOWN, F); r.state("mem-two")
+    s = r.key(F); check(s["ask"] == 1 and s["log"] == 2, "asks before it replaces"); r.state("mem-ask")
+    s = r.key(DOWN); check(s["ask"] == 0 and s["log"] == 2, "another key: not replaced")
+    s = r.key(UP, UP, MENU); check((s["ssb"], s["freq"], s["list"], s["func"]) == (AM, 9500, 0, 0x11), f"back to AM {s}")
+    s = r.key(VM, DOWN, MENU)
+    check((s["ssb"], s["freq"], s["bfo"], s["step"], s["bw"]) == (LSB, 7110, lsb["bfo"], lsb["step"], 2) and s["patches"] == 2, f"LSB again {s}")
+    r.key(*typed(14200)); s = r.key(VM, F, F); check(s["log"] == 3 and s["ask"] == 0, "F twice replaces")
+    s = r.key(MENU); check(s["freq"] == 14200, "the new one")
+    s = r.key(VM, STAR); check(s["ask"] == 2, "asks before it deletes")
+    s = r.key(STAR, MENU); check(s["log"] == 4 and s["list"] == 1, "deleted")
+    s = r.key(UP, UP); r.state("mem-last"); s = r.key(F, MENU); check(s["freq"] == 14200 and s["log"] == 5, "the last memory")
+    out = r.end(); check("path=0" in out and "r33=4" in out and "chip=0" in out, f"exit: {out}")
+    r = Radio("memories", keep=True); s = r.key(VM, MENU); check(s["freq"] == 9500, "kept after EXIT")
+    s = r.key(VM, UP, MENU); check(s["freq"] == 14200, "the last one too")
+    for i in range(40):                                      # the log goes round its two sectors
+        r.key(VM, F, F, EXIT)
+    s = r.key(VM, DOWN, MENU); check(s["freq"] == 9500, "all still there after 40 more writes")
+    r.end("q"); r = Radio("memories", keep=True); s = r.key(VM, MENU); check(s["freq"] == 9500, "kept after a switch-off")
+    r.do("u"); s = r.key(VM, F, F); check(s["ask"] in (1, 3), "no log"); s = r.key(DOWN, DOWN, F); check(s["ask"] == 3, "says it is not saved")
+    r.end("q")
+
+
+def test_presets():
+    sys.path.insert(0, OUT)
+    src = open(f"{APP}/gen_assets.py").read()
+    ns = {}
+    exec(src[src.index("PRESETS = ["):src.index("# Help pages (MENU)")], ns)
+    r = Radio("presets")
+    r.key(VM, VM)
+    for i, (khz, mode, _) in enumerate(ns["PRESETS"]):
+        if i % 6 == 0:
+            r.state(f"presets-{i // 6 + 1}")
+        s = r.key(MENU)
+        check((s["freq"], ["AM", "USB", "LSB", "CW"][s["ssb"]], s["bfo"], s["list"], s["err"]) == (khz, mode, 0, 0, 0), f"preset {khz}: {s}")
+        r.key(VM, VM, DOWN)
+    s = r.key(MENU); check(s["freq"] == 3760, "round to the first")
+    r.key(VM, VM, F, STAR); check(r.state()["log"] == 0, "F and * do nothing in the presets")
+    r.end("q")
+
+
+def test_bands():
+    ns = {}
+    src = open(f"{APP}/gen_assets.py").read()
+    exec(src[src.index("BANDS = ["):src.index("# Help pages (MENU)")], ns)
+    ham = [b for b in ns["BANDS"] if b[2].endswith("HAM")]
+    bc = [b for b in ns["BANDS"] if b[2].endswith("BC")]
+    for mode, bands in ((AM, bc), (USB, ham), (CW, ham)):
+        for side, order in ((SIDE1, bands), (SIDE2, bands[::-1])):
+            r = Radio(f"bands-{mode}-{side}")
+            r.key(*typed(150 if side == SIDE1 else 26100), *[0] * mode)
+            if side == SIDE1 and mode == AM:
+                order = order[1:] + order[:1]               # 150 kHz is in the first one
+            if side == SIDE2 and mode == AM:
+                order = order[1:] + order[:1]
+            p = r.state()["patches"]
+            for lo, hi, n in order + order[:1]:
+                s = r.key(side)
+                want = lo + 10 if mode == CW else ns["start"](lo, n) & 0x7FFF
+                sb = mode if mode != USB else LSB if hi < 10000 and lo != 5351 else USB
+                check((s["freq"], s["ssb"], s["patches"], s["bfo"]) == (want, sb, p, 0) and lo <= want <= hi, f"{n}: {s}")
+            r.state(f"band-{mode}")
+            r.end("q")
+
+
+def test_calibration():
+    r = Radio("cal")
+    s = r.key(*typed(9600), 9); check((s["ssb"], s["freq"], s["cal"]) == (USB, 9600, 0), f"from AM {s}")
+    s = r.key(UP, UP, UP, UP); r.state("cal"); check(29 <= s["chipbfo"] <= 41, f"40 Hz {s}")
+    s = r.key(0); check(s["ssb"] == LSB and s["cal"], "the other sideband")
+    c = s["cal"]; s = r.key(MENU); check(s["cal"] == c and s["freq"] == 9600 and not s["bfo"], f"saved {s}"); r.state("after-cal")
+    s = r.key(9, STAR); check(s["cal"] == 0, "* back to 0"); s = r.key(EXIT); check(s["cal"] == c, "EXIT cancels")
+    r.do("h 12 500"); r.end("q")
+    r = Radio("cal", keep=True); s = r.state(); check(s["cal"] == c, "kept after a switch-off")
+    for khz in (26100, 150, 3500):                           # the limits, and the largest BFO
+        r.key(*typed(khz)); r.key(9)
+        for k in (UP, DOWN):
+            for _ in range(8):
+                r.do(f"h {k} 6000")
+            s = r.state(); check(900 < abs(s["cal"]) <= 1000 or khz == 150, f"limit {s}")
+        r.key(EXIT)
+    r.key(*typed(26000)); r.key(9); r.do(f"h {UP} 9000"); r.do(f"h {UP} 9000"); r.key(MENU, 0, 0)
+    check(r.state()["ssb"] in (USB, CW, AM, LSB), "mode")
+    r.key(F, F, F, F); r.do(f"h {DOWN} 9000"); r.state(); r.do(f"h {UP} 9000"); r.state()
+    # Tuned beside a whole kHz: it starts on the nearest one.
+    r.end("q"); r = Radio("cal2"); r.key(0, *typed(7000)); s = r.state()
+    while s["step"]:
+        s = r.key(F)
+    r.key(F, F, F); s = r.key(UP, UP); check(s["bfo"] == 1000, f"{s}"); s = r.key(DOWN); s = r.key(DOWN, DOWN); check(s["bfo"] == -500, f"{s}")
+    s = r.key(9); check(s["freq"] == 7000 and s["bfo"] == 0, f"nearest kHz {s}")
+    r.end("q")
+
+
+def test_tuning():
+    """The step code moved to a leaf: the frequency goes on by the step, always."""
+    r = Radio("tune")
+    r.key(0, *typed(14000))
+    for i in range(6):
+        s0 = r.key(F); st = [10, 50, 100, 500, 1000, 5000][s0["step"]]
+        for k, sign in ((UP, 1), (DOWN, -1), (DOWN, -1), (UP, 1)):
+            hz = lambda s: s["freq"] * 1000 + s["bfo"]
+            a = r.state(); n = 0
+            for _ in range(8):
+                b = r.key(k); check(hz(b) - hz(a) == sign * st, f"step {st}: {a} {b}"); a = b
+    for i in range(3):
+        r.key(0)
+    check(r.state()["ssb"] == AM, "AM"); a = r.state(); b = r.key(UP); check(b["freq"] - a["freq"] == [1, 5, 10, 25, 50, 100][a["step"]], "AM step")
+    r.key(*typed(26100)); check(r.key(UP)["freq"] == 26100, "top"); r.key(*typed(150)); check(r.key(DOWN)["freq"] == 150, "bottom")
+    r.key(MENU); r.state("help-1"); r.key(MENU); r.state("help-2"); r.key(MENU); r.state("help-3"); s = r.key(MENU); check(s["help"] == 0, "3 help pages")
+    r.key(VM); r.do("w"); check(r.state()["list"] == 1, "woken in the list"); r.key(PTT); s = r.state(); check(s["list"] == 0, "PTT closes the list")
+    out = r.end(); check("END" in out, "EXIT quits")
+    # The settings of 2.13 (7 bytes) are read.
+    import struct
+    open(f"{OUT}/old.flash", "wb").write(struct.pack("<I", 0) + bytes([1, 0x70, 0x17, 2, 1, 2, 0]) + b"\xff" * 9 + bytes(64 * 252))
+    r = Radio("old", keep=True); s = r.state(); check((s["ssb"], s["freq"], s["step"], s["cal"]) == (USB, 6000, 2, 0), f"settings of 2.13: {s}")
+    r.end("q")
+
+
+def case(t):
+    global fails, checks
+    fails = checks = 0
+    t()
+    return t.__name__, checks, fails
+
+
+if __name__ == "__main__":
+    build()
+    with concurrent.futures.ProcessPoolExecutor(4) as pool:
+        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning)))
+    for n, c, f in res:
+        print(f"{n}: {c} checks, {f} failed")
+    sys.exit(any(f for _, _, f in res))
