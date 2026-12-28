@@ -28,10 +28,12 @@ static void show(const uint8_t *v,int32_t mid,uint8_t cur,uint8_t st){
  for(uint8_t i=0;i<PTS;i++){
   const uint8_t x=(uint8_t)(1u+2u*i);
   uint8_t h=(uint8_t)(v[i]?v[i]-low+1u:0u);if(h>36u)h=36u;
+  const uint8_t top=(uint8_t)(46u-h);                      /* 2 px over the bar */
   while(h--){uint8_t *p=&A->fb[5u-(h>>3)][x],m=(uint8_t)(0x80u>>(h&7u));p[0]|=m;p[1]|=m;}
-  if(i==cur){                                              /* a small arrow over the bars */
+  if(i==cur){                                              /* a small arrow over the bars, and a dotted line down to this one */
    static const uint8_t a[6]={1,3,7,7,3,1};
    for(uint8_t n=0;n<6u;n++){const uint8_t c=(uint8_t)(x+n-2u);if(c<128u)A->fb[1][c]|=a[n];}
+   for(uint8_t y=12;y<top;y+=2u){uint8_t *p=&A->fb[y>>3][x],m=(uint8_t)(1u<<(y&7u));p[0]|=m;p[1]|=m;}
   }
  }
  A->print_tiny("MENU tune  F width  EXIT",2,49,false,true);

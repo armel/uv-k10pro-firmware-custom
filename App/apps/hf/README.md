@@ -106,7 +106,7 @@ Use it when a strong station nearby makes the one you want weak or noisy, or on 
 
 Shows the signal level on 63 frequencies around the one you listen to. The Si4732 has a single receiver, so it is tuned to each in turn: **there is no sound while the scope is open**, and a signal shorter than a sweep can be missed.
 
-- `UP` / `DOWN` move the arrow (hold to repeat); past an edge, the scope moves on.
+- `UP` / `DOWN` move the arrow (hold to repeat); its dotted line goes down to the signal it points at; past an edge, the scope moves on.
 - `MENU` tunes to the arrow and closes, `EXIT` goes back to where you were.
 - `F` changes the spacing: 1, 5 or 10 kHz (62, 310 or 620 kHz wide). A signal between two points can be missed at 5 and 10 kHz.
 
@@ -190,7 +190,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 7 to 11) that the root streams through the same window.
 
-Current footprint (2.15): HF.app 14622 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.16): HF.app 14714 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 
