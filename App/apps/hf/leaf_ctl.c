@@ -30,14 +30,17 @@ static void apply_sm(void){
  if(smIdx)prop(0x3303,(uint16_t)(smIdx*4u));   /* engage below SNR 4 (lvl1) / 8 (lvl2) */
 }
 /* RF gain (2.15): AM_AGC_OVERRIDE, the same command in AM and SSB. gain 0: the
- * chip's AGC; else AGC off and a fixed index of 4*(gain-1), 0 = the most gain. */
+ * chip's AGC; else AGC off and a fixed index of 4*(gain-1), 0 = the most gain.
+ * It is an attenuator: the AGC already gives a weak signal the most gain. Nothing is
+ * left to raise: RX_VOLUME and AM_AVC_MAX_GAIN are at their maximum (power_up), and
+ * the AM amplifier before the chip is on or off (GPO2). */
 static void apply_gain(void){
  uint8_t q[]={0x48,gain!=0,(uint8_t)(gain?4u*(gain-1u):0u)},r;cmd(q,3,&r,0);
 }
 void hf_dsp(uint8_t key){
  if(key==APP_KEY_K10_SIDE3){if(++smIdx>=3u)smIdx=0;}       /* blue SIDE3 : cycle soft mute */
  else if(key==APP_KEY_K10_BAND){if(++bwIdx>=bwN())bwIdx=0;} /* BAND : cycle bandwidth */
- else if(key==APP_KEY_5)gain=0;                            /* 5 : automatic; 2 more gain, 8 less (both start from the most) */
+ else if(key==APP_KEY_5)gain=0;                            /* 5 : automatic; 2 less attenuation, 8 more (both start from none) */
  else if(key==APP_KEY_2){if(gain!=1u)gain=(uint8_t)(gain?gain-1u:1u);}
  else if(key==APP_KEY_8){if(gain<GAIN_MAX)gain++;}
  if(bwIdx>=bwN())bwIdx=(uint8_t)(bwN()-1u);                /* clamp to the current mode's step count */

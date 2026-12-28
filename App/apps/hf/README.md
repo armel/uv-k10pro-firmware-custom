@@ -37,7 +37,7 @@ S ||||||||||||.........     S-meter
 | `A/B` | SSB/CW AVC on / off |
 | `SIDE1` / `SIDE2` | next band up / down (see [Band jump](#band-jump-side1-side2)) |
 | `VM` | memories, `VM` again for the presets (see [Memories and presets](#memories-and-presets-vm)) |
-| `2` / `5` / `8` | RF gain: more / automatic / less (see [Gain](#gain-2-5-8)) |
+| `2` / `5` / `8` | attenuator: less / automatic / more (see [Attenuator](#attenuator-2-5-8)) |
 | `7` | band scope (see [Band scope](#band-scope-7)) |
 | `9` | calibrate the frequency (see [Calibration](#calibration-9)) |
 | `*` | direct frequency entry in kHz (type, then `*` to validate, `EXIT` to cancel) |
@@ -96,9 +96,11 @@ Corrects the error of the Si4732's crystal in USB/LSB/CW. AM is not affected: it
 
 One calibration is enough for all bands: the correction is stored in proportion to the frequency. The limit is 61 ppm (1.6 kHz at 26 MHz).
 
-## Gain (`2`, `5`, `8`)
+## Attenuator (`2`, `5`, `8`)
 
-At first the Si4732 sets its gain by itself (`AGC` on the right, above the step). `8` lowers the gain, `2` raises it, `5` gives it back to the chip. `ATT 00` is the most gain, `ATT 36` the least. The number is the chip's own gain index, not decibels.
+At first the Si4732 sets its RF gain by itself (`AGC` on the right, above the step). `8` adds attenuation, `2` removes some, `5` goes back to `AGC`. `ATT 00` is no attenuation, `ATT 36` the most. The number is the chip's own index, not decibels.
+
+It only attenuates. On a weak signal the AGC already uses the most gain the chip has, so `ATT 00` is not stronger than `AGC`, and the other gains are at their maximum too. To hear a weak station better, turn the soft mute off (`SM0`): it lowers weak signals by up to 10 or 20 dB.
 
 Use it when a strong station nearby makes the one you want weak or noisy, or on a big antenna. The radio's own amplifier comes before the Si4732 and is not changed: if that stage is the one overloaded, `ATT` does not help. The S-meter was calibrated with `AGC`: do not trust its value with `ATT`.
 
@@ -190,7 +192,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 7 to 11) that the root streams through the same window.
 
-Current footprint (2.17): HF.app 14718 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.18): HF.app 14718 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 

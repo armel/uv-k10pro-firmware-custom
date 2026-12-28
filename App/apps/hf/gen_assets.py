@@ -94,7 +94,7 @@ HELP = [
     "SIDE2  Next band down",
     "       AM: broadcast bands",
     "       USB LSB CW: HAM bands",
-    "2 5 8  Gain: more, auto, less",
+    "2 5 8  Attenuator: -, auto, +",
     "7      Band scope",
 ]
 for line in HELP:
