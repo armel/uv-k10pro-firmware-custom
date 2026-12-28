@@ -43,8 +43,8 @@ void hf_draw(void){
    A->asset_read((uint16_t)(HELP+((help-1u)*HELP_LINES+i)*32u),l,32u);
    A->print_tiny(l,2,(uint8_t)(1u+8u*i),false,true);
   }
-  A->print_tiny("MENU next  DOWN back  EXIT end",2,49,false,true);
-  A->blit_status();A->blit_full();return;
+  A->print_tiny("MENU next  LEFT back  EXIT end",2,49,false,true);
+  return;
  }
  if(entry){                                                    /* direct kHz entry: big typed value + hint */
   char e[12];
@@ -53,38 +53,36 @@ void hf_draw(void){
   A->display_freq(e,4,1,false);
   A->print_tiny("kHz",100,17,false,true);
   A->print_tiny("* OK  EXIT ANN",2,49,false,true);
-  A->blit_status();A->blit_full();return;
+  return;
  }
  uint8_t ml=(uint8_t)((ssb==1||ssb==2)?3u:2u);
  A->print_inverse(md[ssb],16,0,true,true,(uint8_t)(16u+4u*ml)); /* mode chip in the status bar */
  {                                                             /* band name from the asset table */
-  struct{uint16_t lo,hi;char n[9];}b;b.n[8]=0;
-  for(uint16_t o=BANDS;o<BANDS+BANDS_LEN;o+=12u){
-   A->asset_read(o,&b,12u);
+  band_t b;b.n[8]=0;
+  for(uint16_t o=BANDS;o<BANDS+BANDS_LEN;o+=BAND_LEN){
+   A->asset_read(o,&b,BAND_LEN);
    if(freq>=b.lo&&freq<=b.hi){A->print_tiny(b.n,34,1,true,true);break;}
   }
  }
  /* frequency in 10 Hz units = kHz + BFO; bfo is a multiple of 10 within
-  * +/-15990 (BFO_WIN), shifted positive so the /10 stays unsigned
+  * +/-14990 (BFO_WIN), shifted positive so the /10 stays unsigned
   * (a signed one pulls in libgcc). */
  A->draw_frequency((uint32_t)freq*100u-2000u+(uint16_t)(bfo+20000)/10u,(uint8_t)(freq>=10000u?2u:15u),1u);
  if(!ssb)for(uint8_t x=SMALL_X;x<SMALL_X+14u;x++)A->fb[2][x]=0; /* AM: no 10 Hz digits */
  A->print_tiny("MHz",90,17,false,true);
  {uint8_t x=ux[(ssb?3u:0u)+(stepIdx>>1)],w=(uint8_t)((ssb&&stepIdx<4u)?6u:10u); /* step cursor */
   while(w--)A->fb[3][x++]|=0x01u;}
- A->print_tiny("5      7      9    +20",28,33,false,true);   /* S-meter scale; the bar (line 3) and RSSI/SNR (line 5) are hf_meter's, in leaf_ctl */
- {char b[]="BW 0.0k";uint16_t t;                               /* bandwidth chip (BAND) */
-  static const uint8_t v[3]={12u,22u,30u};                    /* SSB voice: 1.2/2.2/3.0 kHz */
-  if(ssb==0)t=(uint16_t)(10u*(bwIdx+1u));                      /* AM: 1.0/2.0/3.0/4.0 */
-  else if(ssb==3)t=bwIdx?10u:5u;                              /* CW: 0.5/1.0 */
-  else t=v[bwIdx];
+ {char b[]="BW 0.0k";                                          /* bandwidth chip (BAND), in 100 Hz: AM, USB, LSB, CW */
+  static const uint8_t v[16]={10u,20u,30u,40u,12u,22u,30u,0,12u,22u,30u,0,5u,10u,22u,30u};
+  const uint8_t t=v[4u*ssb+bwIdx];
   b[3]=(char)('0'+t/10u);b[5]=(char)('0'+t%10u);
   chip(b,3,7,true);}
  {char s[]="SM0";s[2]=(char)(s[2]+smIdx);chip(s,36,3,smIdx!=0);} /* soft mute (blue SIDE3) */
  if(ssb){char s[]="AVC0";s[3]=(char)(s[3]+avc);chip(s,53,4,avc!=0);} /* SSB/CW AVC (A/B); AM's own AVC is separate, always on */
+ if(ssb==3)A->print_tiny(tone==CW_LOW?"700":"950",76,49,false,true); /* CW pitch (1) */
  {char sp[12]="STEP ";uint32_t v=ssb?stepHz[stepIdx]:stepKHz[stepIdx];bool k=!ssb;
   if(v>=1000u){v/=1000u;k=true;}
   char *o=A->append_u32(sp+5,v);if(k)*o++='k';else{*o++='H';*o++='z';}*o=0;
   A->print_tiny(sp,(uint8_t)(128u-4u*(uint8_t)(o-sp)),49,false,true);}
- /* no blit: the root calls hf_meter (leaf_ctl) next, which draws the meter and blits */
+ /* nothing sent here: the root calls hf_meter (leaf_ctl) next, which draws the meter and sends every screen */
 }

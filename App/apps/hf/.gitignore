@@ -15,3 +15,6 @@ patch_leaf*.bin
 *.o
 *.map
 hf_assets.h
+
+# Host test
+test/out/
