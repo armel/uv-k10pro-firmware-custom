@@ -9,15 +9,15 @@
  * 100 kHz in AM, and 10 Hz .. 5 kHz (BFO + VFO carry) in SSB/CW. 0 cycles
  * AM -> USB -> LSB -> CW, LEFT/RIGHT tunes by the step, F cycles the step, * types
  * a frequency, SIDE1/SIDE2 change the band, VM opens the memories and the presets,
- * 2 / 5 / 8 set the gain, 7 opens the band scope, 9 calibrates, MENU shows the help pages, EXIT/PTT quit. The
+ * 2 / 5 / 8 set the gain, 7 opens the band scope, 4 the CW decoder, 9 calibrates, MENU shows the help pages, EXIT/PTT quit. The
  * frequency, mode and step are remembered. (FM was removed: this is not a broadcast app.)
  *
  * Paged form: this file is the resident root (bit-bang I2C driver, receiver
  * engine, key loop, shared state). The screen lives in leaf_ui.c and the
  * BW/SM/AVC, direct-entry, S-meter and config code in leaf_ctl.c, the memories and
  * presets in leaf_list.c and leaf_mem.c, the tuning in leaf_tune.c, the calibration in
- * leaf_cal.c, the band scope in leaf_scope.c, each swapped
- * into the overlay window (leaf_cw.c, the CW decoder, is unbuilt).
+ * leaf_cal.c, the band scope in leaf_scope.c, the CW decoder in leaf_cw.c and
+ * leaf_cwui.c, each swapped into the overlay window.
  */
 #include "hf_app.h"
 #include "patch_map.h"   /* generated: patch split (asset + data leaves) + cmd_0x15 */
@@ -183,10 +183,7 @@ static void power_up(void){
  if(!cmd(up,3,r,0))return;
  A->delay_ms(500);                                     /* 32.768 kHz crystal settling */
  if(ssb){
-  A->display_clear();                                  /* the patch load is slow (1105 I2C lines + settle): tell the user to wait */
-  A->print_bold("SSB INIT",0,127,2);
-  A->print_tiny("LOADING PATCH ...",2,40,false,true);
-  A->blit_full();
+  A->leaf_load(LEAF_CAL);hf_msg(true);                 /* the patch load is slow (1105 I2C lines + settle): tell the user to wait */
   hf_stream_patch();                                   /* load the SSB patch into chip RAM */
   if(err)return;
  }else{
@@ -219,6 +216,13 @@ static void retune(uint8_t po){
  tune();
 }
 
+/* The state is on the stack: the two leaves replace each other in the window. */
+static __attribute__((noinline)) void cw_decoder(void){
+ uint32_t s[CW_STATE/4u];
+ memset(s,0,sizeof s);
+ for(;;){A->leaf_load(LEAF_CWUI);if(!hf_cwui(s))return;A->leaf_load(LEAF_CW);hf_cw(s);}
+}
+
 void clampf(int32_t f){
  if(f<(int32_t)AM_LO)f=AM_LO;else if(f>(int32_t)AM_HI)f=AM_HI;  /* continuous, no gaps */
  amFreq=freq=(uint16_t)f;
@@ -229,7 +233,7 @@ void app_main(const app_api_t *api){
  A=api;err=0;st=0;
  A->leaf_load(LEAF_TUNE);hf_cfg(0);                        /* saved mode / kHz / step / BW / SM / AVC / gain */
  A->backlight_on();A->battery_sample();
- A->display_clear();A->print_bold("HF INIT",0,127,3);A->blit_full();
+ A->leaf_load(LEAF_CAL);hf_msg(false);
  uint16_t r47=A->bk_read(0x47);A->set_af(APP_AF_MUTE);     /* mute the BK4829 AF while the Si4732 plays */
  r33save=A->bk_read(0x33);
  vhf_lna_off();
@@ -263,7 +267,9 @@ void app_main(const app_api_t *api){
   if(fresh&&k==APP_KEY_STAR){entry=1;ekhz=0;draw();continue;}          /* '*' : direct kHz entry */
   if(fresh&&k==APP_KEY_F){if(++stepIdx>=NSTEP)stepIdx=0;draw();continue;} /* F : cycle the step */
   if(fresh&&(k==APP_KEY_K10_BAND||k==APP_KEY_K10_SIDE3||k==APP_KEY_2||k==APP_KEY_5||k==APP_KEY_8)){hf_dsp(k);draw();continue;} /* BAND bandwidth / blue SIDE3 soft mute / 2 5 8 gain (CTL leaf) */
-  if(fresh&&k==APP_KEY_7){A->leaf_load(LEAF_SCOPE);hf_scope();retune(ssb);draw();continue;} /* 7 : band scope */
+  if(fresh&&(k==APP_KEY_7||(k==APP_KEY_4&&ssb==3))){      /* 7 : band scope, 4 : CW decoder (in CW) */
+   if(k==APP_KEY_7){A->leaf_load(LEAF_SCOPE);hf_scope();}else cw_decoder();
+   retune(ssb);draw();continue;}
   if(fresh&&k==APP_KEY_K10_AB){avc^=1u;hf_dsp(0);tune();draw();continue;} /* A/B : SSB/CW AVC on/off (in AM it only sets the preference). SSB_MODE latches at the next tune, hence tune() */
   if(fresh&&k==APP_KEY_MENU){help=1;draw();continue;}     /* MENU : help pages */
   if(fresh&&k==APP_KEY_0){                                /* 0 : cycle the mode (MENU until 2.7) */
@@ -286,7 +292,7 @@ void app_main(const app_api_t *api){
    A->leaf_load(LEAF_TUNE);hf_step(k==KEY_RIGHT?1:-1);
    draw();
   }
-  if(err==0&&now-last>=300){last=now;hf_meter();}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. (CW decoder deactivated: CW is an aural mode drawn here like AM/USB/LSB; to restore see build.sh + hf_app.h LEAF_CW/hf_cw) */
+  if(err==0&&now-last>=300){last=now;hf_meter();}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. */
   A->backlight_update();
  }
  static const uint8_t down[]={0x11};uint8_t r;

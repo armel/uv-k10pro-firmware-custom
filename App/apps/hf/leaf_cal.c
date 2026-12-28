@@ -1,7 +1,7 @@
 /* Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  * Licensed under the Apache License, Version 2.0 (Apache-2.0).
  *
- * HF leaf CAL (2.14): the calibration (9). It keeps the keys until it closes. It
+ * HF leaf CAL (2.14): the calibration (9), and the screens shown at start-up. It keeps the keys until it closes. It
  * calls only resident root services, never another leaf (OVERLAY NOCROSSREFS).
  */
 #include "hf_app.h"
@@ -70,4 +70,11 @@ void hf_cal(bool run){
   setbfo();
  }
  hf_release();
+}
+
+void hf_msg(bool patch){
+ A->display_clear();
+ A->print_bold(patch?"SSB INIT":"HF INIT",0,127,2);
+ if(patch)A->print_tiny("LOADING PATCH ...",2,40,false,true);
+ A->blit_full();
 }

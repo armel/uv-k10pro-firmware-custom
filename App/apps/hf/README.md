@@ -4,7 +4,7 @@ Overlay app for the UV-K10 Pro: a continuous **AM / USB / LSB / CW receiver on t
 
 - **AM**: whole-kHz tuning, the Si4732 AM receiver as shipped.
 - **USB / LSB**: Si4732 SSB mode, using the Silicon Labs SSB patch loaded into the chip at startup (see [SSB patch](#ssb-patch)). Fine tuning down to 10 Hz.
-- **CW**: SSB mode with a 700 Hz BFO offset and narrow filters, so a zero-beat CW signal is heard as a 700 Hz tone. Aural copy only (see [CW decoder](#cw-decoder-deactivated)).
+- **CW**: SSB mode with a 700 Hz BFO offset and narrow filters, so a zero-beat CW signal is heard as a 700 Hz tone. The app can also decode it (see [CW decoder](#cw-decoder-4)).
 
 AM and SSB use the Si4732 AM antenna input (AMI). The app forces the BK4829 VHF LNA off (REG_33 bit 0x04) so the BK front end does not inject into that path, and mutes the BK4829 AF output while the Si4732 plays. REG_33 and the BK4829 AF register are restored on exit. The screen saver is disabled while the app runs.
 
@@ -38,6 +38,7 @@ S ||||||||||||.........     S-meter
 | `SIDE1` / `SIDE2` | next band up / down (see [Band jump](#band-jump-side1-side2)) |
 | `VM` | memories, `VM` again for the presets (see [Memories and presets](#memories-and-presets-vm)) |
 | `2` / `5` / `8` | attenuator: less / automatic / more (see [Attenuator](#attenuator-2-5-8)) |
+| `4` | in CW: Morse decoder (see [CW decoder](#cw-decoder-4)) |
 | `7` | band scope (see [Band scope](#band-scope-7)) |
 | `9` | calibrate the frequency (see [Calibration](#calibration-9)) |
 | `*` | direct frequency entry in kHz (type, then `*` to validate, `EXIT` to cancel) |
@@ -160,11 +161,16 @@ USB, LSB and CW need the Silicon Labs SSB patch, which is loaded into the Si4732
 
 The patch is Silicon Labs proprietary firmware, redistributed by the community through [pu2clr/SI4735](https://github.com/pu2clr/SI4735), and it is **not** covered by the MIT license of the pu2clr library. It is never stored in this repository: `fetch_patch.py` downloads it at build time from a pinned upstream commit and checks its SHA-256, and the generated files are git-ignored. It is included in this app for **non-commercial use only**.
 
-## CW decoder (deactivated)
+## CW decoder (`4`)
 
-An on-screen Morse decoder (`leaf_cw.c`: Goertzel tone detector at 700 Hz, adaptive envelope, dit/dah timing) was built and tested on air, then deactivated in 2.1: the CW signals heard on this receiver sit too deep in the noise to be decoded reliably. The Si4732 offers no audio filter below 500 Hz and the receive audio is analog (Si4732 to the audio amplifier), so the MCU cannot filter what it decodes or what you hear.
+In CW, `4` opens a Morse decoder. The sound stays on. The screen shows the frequency, the pitch the decoder is on, the speed in words per minute and the last four rows of text.
 
-`leaf_cw.c` stays in the tree but is not built. Restoring it is documented in `build.sh` and `hf_app.h`; note that the patch data leaves follow the code leaves, so `PATCH_FIRST_LEAF_ID` in `gen_assets.py` must go to 8 when CW comes back as leaf 7.
+- `LEFT` / `RIGHT` tune by 20 Hz (hold to repeat), without stopping the decoder. Bring the station near 700 Hz; the decoder then follows its pitch by itself, within about 50 Hz.
+- `*` clears the text, `EXIT` closes.
+
+The speed is learnt from what is received, so the first characters may be wrong. `_` is a character that was not recognised. It decodes what is clearly heard: a signal weaker than the noise is not readable, and noise alone gives a few stray letters. The soft mute is off while the decoder is open.
+
+How it works: the Si4732's audio also reaches the processor's PA4 pin. The level of the pitch is compared with the level beside it (150 and 220 Hz on each side), which makes it independent of the AVC. The filters get faster as the Morse does. `cw_core.h` has no hardware in it: `test/cw_host.c` runs it on a recording.
 
 ## Persistence
 
@@ -180,7 +186,7 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 ./compile-app.sh hf
 ```
 
-Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus seven code leaves swapped into a shared overlay window:
+Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus nine code leaves swapped into a shared overlay window:
 
 - `leaf_ui.c` (id 0): the screen, drawn on each key press;
 - `leaf_ctl.c` (id 1): bandwidth / soft mute / AVC, gain, direct entry and the S-meter. It is the leaf that stays loaded while the receiver idles, so the 300 ms S-meter refresh reloads nothing;
@@ -188,11 +194,12 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 - `leaf_mem.c` (id 3): their keys, and the storage of the memories;
 - `leaf_tune.c` (id 4): the tuning step, the band jump and the config;
 - `leaf_cal.c` (id 5): the calibration;
-- `leaf_scope.c` (id 6): the band scope.
+- `leaf_scope.c` (id 6): the band scope;
+- `leaf_cw.c` (id 7) and `leaf_cwui.c` (id 8): the CW decoder, listening, then its screen and keys. They take turns in the window, their state is on the stack.
 
-The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 7 to 11) that the root streams through the same window.
+The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 9 to 13) that the root streams through the same window.
 
-Current footprint (2.18): HF.app 14718 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.19): HF.app 16826 B plus 3840 B of assets, and 8 KB of log. Root 2876 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 

@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP, OUT = os.path.dirname(HERE), os.path.join(HERE, "out")
 MENU, LEFT, RIGHT, EXIT, STAR, F, PTT, SIDE2, SIDE1, VM, BAND, AB = 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 20
 AM, USB, LSB, CW = range(4)
-LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal", "leaf_scope"]
+LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal", "leaf_scope", "leaf_cw", "leaf_cwui"]
 fails = checks = 0
 
 
@@ -31,7 +31,7 @@ def build():
     open(f"{OUT}/gen_assets.py", "w").write(src)
     subprocess.run([sys.executable, "gen_assets.py", "hf_assets.bin", "hf_assets.h"], cwd=OUT, check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, HF_LEAF_WIN="0x4B0"))
     fix = lambda s: s.replace('"../app_api.h"', '"app_api.h"').replace("extern uint8_t __mem_buf[];", "extern uint8_t *const mem_buf;\n#define __mem_buf mem_buf\nvoid host_in_leaf(unsigned n);")
-    for n in ("hf_app.h", "hf_mem.h", *(l + ".c" for l in LEAVES)):
+    for n in ("hf_app.h", "hf_mem.h", "cw_core.h", *(l + ".c" for l in LEAVES)):
         s = fix(open(f"{APP}/{n}").read())
         for i, l in enumerate(LEAVES):      # each entry point: its leaf is the one in the window
             if n == l + ".c":
@@ -287,6 +287,38 @@ def test_scope():
     r.end("q")
 
 
+def morse(text, wpm, hz, noise):
+    """16-bit samples at 4 kHz: a station and noise, in 1/8 ADC steps as the recordings."""
+    import math, random
+    code = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", ".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.".split()))
+    dot, key, rng = int(4800 / wpm), [0] * 2000, random.Random(1)
+    for ch in text:
+        if ch == " ":
+            key += [0] * 4 * dot
+            continue
+        for e in code[ch]:
+            key += [1] * dot * (3 if e == "-" else 1) + [0] * dot
+        key += [0] * 2 * dot
+    return b"".join(int(480 * k * math.sin(2 * math.pi * hz * i / 4000) + rng.gauss(0, noise)).to_bytes(2, "little", signed=True) for i, k in enumerate(key + [0] * 4000))
+
+
+def test_cw():
+    text = "CQ TEST DE F4WAT F4WAT 599 27 TU"
+    for wpm, hz in ((15, 700), (22, 730), (32, 680)):
+        open(f"{OUT}/cw.raw", "wb").write(morse(text, wpm, hz, 150))
+        r = Radio(f"cw-{wpm}")
+        s = r.key(4); check(s["cap"] == 0 and s["ssb"] == AM, "4 does nothing out of CW")
+        r.key(*typed(14020), 0, 0, 0)
+        r.do("k 4"); r.do("n 900"); s = r.state(f"cw-{wpm}", scope=True)
+        check(s["cap"] == 1 and s["vol"] == 63 and s["sm"] == 0, f"listening, with the sound {s}")
+        got = s["text"]
+        check(text[3:] in got, f"{wpm} wpm {hz} Hz: {got!r}")
+        r.do("k 12"); r.do("n 3"); s = r.state(scope=True); check(s["bfo"] == 20 and s["chipbfo"] == 720, f"RIGHT tunes up {s}")
+        r.do("k 14"); r.do("n 3"); check(r.state(scope=True)["text"] == "", "* clears")
+        r.do("k 13"); s = r.state(); check(s["cap"] == 0 and s["sm"] == 10 and s["ssb"] == CW and s["bfo"] == 20, f"closed, the soft mute is back {s}")
+        check(r.key(*typed(14030))["freq"] == 14030, "the main screen runs"); r.end("q")
+
+
 def case(t):
     global fails, checks
     fails = checks = 0
@@ -297,7 +329,7 @@ def case(t):
 if __name__ == "__main__":
     build()
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
-        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_scope)))
+        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_scope, test_cw)))
     for n, c, f in res:
         print(f"{n}: {c} checks, {f} failed")
     sys.exit(any(f for _, _, f in res))

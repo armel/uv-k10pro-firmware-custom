@@ -1,0 +1,71 @@
+/* Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+ * Licensed under the Apache License, Version 2.0 (Apache-2.0).
+ *
+ * HF leaf CWUI (2.19): the Morse decoder's text, screen and keys. The listening is
+ * in leaf_cw.c. It calls only resident root services, never another leaf (OVERLAY
+ * NOCROSSREFS).
+ */
+#include "hf_app.h"
+#define CW_NO_CODE                    /* the types only */
+#include "cw_core.h"
+
+#define TUNE_HZ 20
+#define LINE    (CW_COLS+1u)
+#define LAST    ((CW_ROWS-1u)*LINE)
+
+static char *num(char *o,uint32_t v,const char *u){o=A->append_u32(o,v);while(*u)*o++=*u++;return o;}
+
+/* A new character in the last row; a full row goes up. True: draw it. */
+static bool add(cw_app_t *w){
+ char *const r=w->t+LAST;const char ch=w->ch;
+ if(ch==' '){
+  if(!w->col)return false;
+  const char l=r[w->col-1u];
+  if(w->word==1u&&(l=='E'||l=='T'||l=='I')){r[--w->col]=0;w->word=0;return true;} /* noise: nobody sends these alone */
+ }
+ if(w->col>=CW_COLS){
+  for(uint8_t i=0;i<LAST;i++)w->t[i]=w->t[i+LINE];
+  for(uint8_t i=0;i<LINE;i++)r[i]=0;
+  w->col=0;
+ }
+ r[w->col++]=ch;w->word=(uint8_t)(ch==' '?0u:w->word+1u);
+ return true;
+}
+
+/* False: the decoder closes. */
+bool hf_cwui(void *state){
+ cw_app_t *const w=state;
+ if(!w->on){                                               /* first call */
+  w->on=true;w->prev=APP_KEY_4;w->key=APP_KEY_WAKE;        /* WAKE: only draw */
+  cw_init(&w->c);
+  prop(0x3302,0);                                          /* no soft mute: the root puts it back */
+ }
+ const uint8_t k=w->key;
+ if(w->ch){if(!add(w))return true;}
+ else if(k==APP_KEY_EXIT||k==APP_KEY_PTT){
+  A->af_capture_close();
+  while(A->get_key()<APP_KEY_SAVER&&A->get_key()!=APP_KEY_INVALID)A->delay_ms(10u); /* the closing key must not act on the main screen */
+  return false;
+ }
+ else if(k==APP_KEY_STAR){for(uint8_t i=0;i<sizeof w->t;i++)w->t[i]=0;w->col=w->word=0;}
+ else if(k==KEY_LEFT||k==KEY_RIGHT){
+  const int16_t to=(int16_t)(k==KEY_RIGHT?bfo+TUNE_HZ:bfo-TUNE_HZ);
+  if(to<-BFO_WIN||to>BFO_WIN)return true;
+  bfo=to;setbfo();
+ }
+ else if(k!=APP_KEY_WAKE)return true;
+ char l[24],*o;
+ A->display_clear();A->status_clear();A->draw_battery();
+ A->print_tiny("HF",2,1,true,true);
+ A->print_inverse("CW DECODER",16,0,true,true,56);
+ uint32_t f=(uint32_t)freq*100u-2000u+(uint16_t)(bfo+20000)/10u; /* 10 Hz, as in hf_draw */
+ const uint32_t khz=f/100u;f-=khz*100u;
+ o=num(l,khz,".");*o++=(char)('0'+f/10u);*o++=(char)('0'+f%10u);*o=0;
+ A->print_tiny(l,2,1,false,true);
+ o=num(l,((uint32_t)w->c.f*1000u)>>14," Hz  ");*num(o,3840u/w->c.dot," WPM")=0;
+ A->print_tiny(l,66,1,false,true);
+ for(uint8_t r=0;r<CW_ROWS;r++)A->print_bold(w->t+r*LINE,0,0,(uint8_t)(r+1u));
+ A->print_tiny("< > tune  * clear  EXIT",2,49,false,true);
+ A->blit_status();A->blit_full();
+ return true;
+}

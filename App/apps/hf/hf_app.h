@@ -31,10 +31,8 @@
 #define LEAF_CAL  5u                  /* calibration (2.14) */
 #define LEAF_SCOPE 6u                 /* band scope (2.15) */
 #define GAIN_MAX  10u                 /* gain: 0 automatic, 1 the most to 10 the least */
-/* CW decoder DEACTIVATED (v2.1): leaf_cw.c kept in tree but unbuilt. Patch data
- * leaves start at PATCH_FIRST_LEAF_ID=7 (after SCOPE). To restore CW: build
- * it as leaf7 in build.sh (+ app.ld .leaf7), set PATCH_FIRST_LEAF_ID to 8 in
- * gen_assets.py, and re-add #define LEAF_CW 7u here plus the hf_cw() call. */
+#define LEAF_CW   7u                  /* CW decoder: listening (2.19) */
+#define LEAF_CWUI 8u                  /* CW decoder: screen, keys (2.19). The patch data leaves follow: PATCH_FIRST_LEAF_ID in gen_assets.py */
 
 /* Overlay window base: where leaf_load drops a leaf. The resident patch loader
  * reads the patch data leaves here. Provided by app.ld (= LEAF_WIN_VMA). */
@@ -120,7 +118,10 @@ bool hf_list(uint8_t k);              /* LEAF_MEM:  one key of them; true = tune
 void hf_step(int32_t dir);            /* LEAF_TUNE: one step up (1) or down (-1), tuned */
 void hf_band(bool up);                /* LEAF_TUNE: the state goes to the next / previous band, the root tunes */
 void hf_cal(bool run);                /* LEAF_CAL:  false = ready the state, the root tunes, then true = the calibration screen */
+void hf_msg(bool patch);              /* LEAF_CAL:  the start-up screen, or the one of the patch load */
 void hf_scope(void);                  /* LEAF_SCOPE: the band scope until closed; the root tunes */
-void hf_cw(void);                     /* LEAF_CW:   CW decoder (Goertzel + Morse, draws its own screen) */
+#define CW_STATE 224u                 /* bytes of the decoder's state (cw_app_t, cw_core.h) */
+void hf_cw(void *state);              /* LEAF_CW:    listens until a character or a key */
+bool hf_cwui(void *state);            /* LEAF_CWUI:  deals with it; false = closed, the root tunes */
 
 #endif /* HF_APP_H */

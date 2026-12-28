@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLOCK = 7                                              # 7 payload bytes per 8-byte patch line
 ASSET_MAX = cdefine("app_overlay.h", "APP_ASSET_MAX")  # header-sector asset area (3840 B)
 WIN = int(os.environ.get("HF_LEAF_WIN", "0x420"), 0)   # leaf window, from build.sh
-PATCH_FIRST_LEAF_ID = 7                                # leaves 0 to 6 are code (hf_app.h); patch follows. CW decoder deactivated (v2.1): if restored as leaf 7, set this to 8
+PATCH_FIRST_LEAF_ID = 9                                # leaves 0 to 8 are code (hf_app.h); patch follows
 
 content_bin = os.path.join(HERE, "patch_ssb_content.bin")
 cmd15_bin = os.path.join(HERE, "patch_ssb_cmd15.bin")
@@ -92,10 +92,10 @@ HELP = [
     "9      Calibrate the frequency",
     "SIDE1  Next band up",
     "SIDE2  Next band down",
-    "       AM: broadcast bands",
-    "       USB LSB CW: HAM bands",
+    "       AM: BC   others: HAM",
     "2 5 8  Attenuator: -, auto, +",
     "7      Band scope",
+    "4      CW decoder (mode CW)",
 ]
 for line in HELP:
     if len(line) > 31:

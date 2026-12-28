@@ -39,6 +39,8 @@ SECTIONS {
         .leaf4 { *leaf4.o(.text .text.* .rodata .rodata.*) }   /* TUNE: step, band jump */
         .leaf5 { *leaf5.o(.text .text.* .rodata .rodata.*) }   /* CAL: calibration */
         .leaf6 { *leaf6.o(.text .text.* .rodata .rodata.*) }   /* SCOPE: band scope */
+        .leaf7 { *leaf7.o(.text .text.* .rodata .rodata.*) }   /* CW: Morse decoder, listening */
+        .leaf8 { *leaf8.o(.text .text.* .rodata .rodata.*) }   /* CWUI: its screen and keys */
     } > APP
 
     /* The memories (240 B, MEM_BYTES in hf_app.h) while LIST or MEM runs: the end of the window. */
