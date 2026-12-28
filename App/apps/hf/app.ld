@@ -38,6 +38,7 @@ SECTIONS {
         .leaf3 { *leaf3.o(.text .text.* .rodata .rodata.*) }   /* MEM: their keys and storage */
         .leaf4 { *leaf4.o(.text .text.* .rodata .rodata.*) }   /* TUNE: step, band jump */
         .leaf5 { *leaf5.o(.text .text.* .rodata .rodata.*) }   /* CAL: calibration */
+        .leaf6 { *leaf6.o(.text .text.* .rodata .rodata.*) }   /* SCOPE: band scope */
     } > APP
 
     /* The memories (240 B, MEM_BYTES in hf_app.h) while LIST or MEM runs: the end of the window. */

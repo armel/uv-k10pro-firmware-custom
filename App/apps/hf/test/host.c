@@ -19,14 +19,14 @@ uint8_t __leaf_win[WIN];
 uint8_t *const mem_buf = __leaf_win + WIN - 240;
 
 /* ---- the Si4732: what the app has set in it ---- */
-static uint16_t props[0x10000], tuned; static uint8_t arg1, func; static bool on; static unsigned blocks, tunes, patches;
+static uint16_t props[0x10000], tuned; static uint8_t arg1, func; static bool on; static int agc = -2; static unsigned blocks, tunes, patches;
 bool chip(const uint8_t *c, unsigned n, uint8_t *r, unsigned rn, uint8_t *st)
 {
     static bool stc; uint8_t a[16] = {0x80};
     if (c[0] != 0x01 && !on) { printf("CMD %02x while off\n", c[0]); }
     if (n > 8 || rn > 16) printf("CMD size\n");
     switch (c[0]) {
-    case 0x01: on = true; func = c[1]; blocks = 0; memset(props, 0, sizeof props); break;
+    case 0x01: on = true; agc = -2; func = c[1]; blocks = 0; memset(props, 0, sizeof props); break;
     case 0x11: on = false; break;
     case 0x15: case 0x16: if (!(func & 0x20)) printf("PATCH without patch mode\n"); if (++blocks == 1105) patches++; break;
     case 0x10: a[1] = 0x20; break;
@@ -37,7 +37,8 @@ bool chip(const uint8_t *c, unsigned n, uint8_t *r, unsigned rn, uint8_t *st)
         break;
     case 0x14: if (stc) a[0] |= 1; break;
     case 0x42: stc = false; break;
-    case 0x43: a[4] = 83; a[5] = 20; break;
+    case 0x43: a[4] = tuned == 9500 ? 83 : tuned == 9600 ? 95 : tuned == 9400 ? 70 : tuned == 9450 ? 62 : 52 + tuned % 7; a[5] = 20; break;   /* a few stations over the noise */
+    case 0x48: if (n != 3 || c[1] > 1 || c[2] > 37) printf("AGC bad\n"); agc = c[1] ? c[2] : -1; break;
     case 0x80: case 0x81: break;
     default: printf("CMD %02x unknown\n", c[0]);
     }
@@ -49,14 +50,14 @@ bool chip(const uint8_t *c, unsigned n, uint8_t *r, unsigned rn, uint8_t *st)
 static uint8_t fb[8][128], stat[128], assets[8192], saved[16], af, path; static size_t n_assets; static uint32_t now; static uint16_t r33 = 0x04;
 static uint8_t key = APP_KEY_INVALID, lcd[8][128]; static uint32_t until; static bool nolog;
 static uint8_t logrec[64][252]; static unsigned nlog; static unsigned log_size; static const app_log_queue_t *queue; static app_log_queue_t qcopy;
-extern uint8_t ssb, bwIdx, stepIdx, smIdx, avc, list, ask, entry, help, err; extern uint16_t freq; extern int16_t bfo, cal;
+extern uint8_t ssb, bwIdx, stepIdx, smIdx, avc, gain, list, ask, entry, help, err; extern uint16_t freq; extern int16_t bfo, cal;
 static unsigned leaf = 99; static const char *log_path;
 
 bool host_leaf(uint8_t id)
 {
     if (id == leaf) return true;
     leaf = id; memset(__leaf_win, 0xDE, WIN);
-    if (id >= 6) { char n[40]; snprintf(n, sizeof n, "patch_leaf%u.bin", id - 6); FILE *f = fopen(n, "rb"); if (!f) { printf("LEAF past the end %u\n", id); exit(4); } fread(__leaf_win, 1, WIN, f); fclose(f); }
+    if (id >= 7) { char n[40]; snprintf(n, sizeof n, "patch_leaf%u.bin", id - 7); FILE *f = fopen(n, "rb"); if (!f) { printf("LEAF past the end %u\n", id); exit(4); } fread(__leaf_win, 1, WIN, f); fclose(f); }
     return true;
 }
 void host_in_leaf(unsigned n) { if (n != leaf) { printf("LEAF %u runs, %u is in\n", n, leaf); exit(5); } }
@@ -72,8 +73,8 @@ static void h_blit(void) { memcpy(lcd, fb, sizeof fb); }
 static void dump(void)
 {
     printf("STATE {\"ssb\":%u,\"freq\":%u,\"bfo\":%d,\"cal\":%d,\"bw\":%u,\"step\":%u,\"list\":%u,\"ask\":%u,\"entry\":%u,\"help\":%u,\"err\":%u,"
-           "\"tuned\":%u,\"arg1\":%u,\"func\":%u,\"chipbfo\":%d,\"mode\":%u,\"vol\":%u,\"tunes\":%u,\"patches\":%u,\"log\":%u,\"path\":%u,\"now\":%u}\nSCREEN ",
-           ssb, freq, bfo, cal, bwIdx, stepIdx, list, ask, entry, help, err, tuned, arg1, func, (int16_t)props[0x100], props[0x101], props[0x4000], tunes, patches, nlog, path, now);
+           "\"tuned\":%u,\"arg1\":%u,\"func\":%u,\"chipbfo\":%d,\"mode\":%u,\"vol\":%u,\"tunes\":%u,\"patches\":%u,\"log\":%u,\"path\":%u,\"gain\":%u,\"agc\":%d,\"now\":%u}\nSCREEN ",
+           ssb, freq, bfo, cal, bwIdx, stepIdx, list, ask, entry, help, err, tuned, arg1, func, (int16_t)props[0x100], props[0x101], props[0x4000], tunes, patches, nlog, path, gain, agc, now);
     for (int x = 0; x < 128; x++) printf("%02x", stat[x]);
     for (int l = 0; l < 7; l++) for (int x = 0; x < 128; x++) printf("%02x", lcd[l][x]);
     printf("\n");
@@ -85,7 +86,8 @@ static void finish(void)
 }
 static uint8_t h_key(void)
 {
-    static uint32_t rest; static bool started;
+    static uint32_t rest; static bool started; static unsigned idle;
+    if (idle) { idle--; return APP_KEY_INVALID; }
     if (!started) { started = true; return key; }       /* the key held at launch: none */
     if (key != APP_KEY_INVALID) { if (now < until) return key; key = APP_KEY_INVALID; rest = now + 90; return key; }
     if (now < rest) return key;
@@ -97,6 +99,7 @@ static uint8_t h_key(void)
         if (l[0] == 's') { dump(); continue; }
         if (l[0] == 'u') { nolog = true; continue; }
         if (l[0] == 'q') { finish(); exit(0); }
+        if (l[0] == 'n') { idle = (unsigned)atoi(l + 1); return APP_KEY_INVALID; }     /* no key for that many reads */
         if (l[0] == 'w') { return APP_KEY_WAKE; }
         sscanf(l + 1, "%u %u", &k, &ms); key = (uint8_t)k; until = now + ms; return key;
     }

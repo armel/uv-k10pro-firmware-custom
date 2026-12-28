@@ -37,6 +37,8 @@ S ||||||||||||.........     S-meter
 | `A/B` | SSB/CW AVC on / off |
 | `SIDE1` / `SIDE2` | next band up / down (see [Band jump](#band-jump-side1-side2)) |
 | `VM` | memories, `VM` again for the presets (see [Memories and presets](#memories-and-presets-vm)) |
+| `2` / `5` / `8` | RF gain: more / automatic / less (see [Gain](#gain-2-5-8)) |
+| `7` | band scope (see [Band scope](#band-scope-7)) |
 | `9` | calibrate the frequency (see [Calibration](#calibration-9)) |
 | `*` | direct frequency entry in kHz (type, then `*` to validate, `EXIT` to cancel) |
 | `EXIT` / `PTT` | quit (cancels a direct entry first) |
@@ -94,6 +96,22 @@ Corrects the error of the Si4732's crystal in USB/LSB/CW. AM is not affected: it
 
 One calibration is enough for all bands: the correction is stored in proportion to the frequency. The limit is 61 ppm (1.6 kHz at 26 MHz).
 
+## Gain (`2`, `5`, `8`)
+
+At first the Si4732 sets its gain by itself (`AGC` on the right, above the step). `8` lowers the gain, `2` raises it, `5` gives it back to the chip. `ATT 00` is the most gain, `ATT 36` the least. The number is the chip's own gain index, not decibels.
+
+Use it when a strong station nearby makes the one you want weak or noisy, or on a big antenna. The radio's own amplifier comes before the Si4732 and is not changed: if that stage is the one overloaded, `ATT` does not help. The S-meter was calibrated with `AGC`: do not trust its value with `ATT`.
+
+## Band scope (`7`)
+
+Shows the signal level on 63 frequencies around the one you listen to. The Si4732 has a single receiver, so it is tuned to each in turn: **there is no sound while the scope is open**, and a signal shorter than a sweep can be missed.
+
+- `UP` / `DOWN` move the arrow (hold to repeat); past an edge, the scope moves on.
+- `MENU` tunes to the arrow and closes, `EXIT` goes back to where you were.
+- `F` changes the spacing: 1, 5 or 10 kHz (62, 310 or 620 kHz wide). A signal between two points can be missed at 5 and 10 kHz.
+
+Bars are 1 pixel per dB above the lowest level of the sweep, 35 dB at most.
+
 ## Bandwidth, soft mute, AVC
 
 The bottom line of the screen shows `BW x.xk`, `SMn` and, in USB/LSB/CW, `AVCn`. These three settings shape what you hear; none of them changes the frequency. The receiver's RF gain control (AGC) is separate and always active.
@@ -144,11 +162,11 @@ The patch is Silicon Labs proprietary firmware, redistributed by the community t
 
 An on-screen Morse decoder (`leaf_cw.c`: Goertzel tone detector at 700 Hz, adaptive envelope, dit/dah timing) was built and tested on air, then deactivated in 2.1: the CW signals heard on this receiver sit too deep in the noise to be decoded reliably. The Si4732 offers no audio filter below 500 Hz and the receive audio is analog (Si4732 to the audio amplifier), so the MCU cannot filter what it decodes or what you hear.
 
-`leaf_cw.c` stays in the tree but is not built. Restoring it is documented in `build.sh` and `hf_app.h`; note that the patch data leaves follow the code leaves, so `PATCH_FIRST_LEAF_ID` in `gen_assets.py` must go to 7 when CW comes back as leaf 6.
+`leaf_cw.c` stays in the tree but is not built. Restoring it is documented in `build.sh` and `hf_app.h`; note that the patch data leaves follow the code leaves, so `PATCH_FIRST_LEAF_ID` in `gen_assets.py` must go to 8 when CW comes back as leaf 7.
 
 ## Persistence
 
-The mode, the last frequency, the step position, the bandwidth, the soft mute level, the AVC setting and the calibration are saved through the config proxy (9 bytes) and restored on the next launch. The settings of older versions are kept.
+The mode, the last frequency, the step position, the bandwidth, the soft mute level, the AVC setting, the calibration and the gain are saved through the config proxy (10 bytes) and restored on the next launch. The settings of older versions are kept.
 
 The memories are one 240-byte record in the app's log area (8 KB), written again at each change.
 
@@ -160,18 +178,19 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 ./compile-app.sh hf
 ```
 
-Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus six code leaves swapped into a shared overlay window:
+Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus seven code leaves swapped into a shared overlay window:
 
 - `leaf_ui.c` (id 0): the screen, drawn on each key press;
-- `leaf_ctl.c` (id 1): bandwidth / soft mute / AVC, direct entry, the S-meter and the config. It is the leaf that stays loaded while the receiver idles, so the 300 ms S-meter refresh reloads nothing;
+- `leaf_ctl.c` (id 1): bandwidth / soft mute / AVC, gain, direct entry and the S-meter. It is the leaf that stays loaded while the receiver idles, so the 300 ms S-meter refresh reloads nothing;
 - `leaf_list.c` (id 2): the screen of the memories and presets;
 - `leaf_mem.c` (id 3): their keys, and the storage of the memories;
-- `leaf_tune.c` (id 4): the tuning step and the band jump;
-- `leaf_cal.c` (id 5): the calibration.
+- `leaf_tune.c` (id 4): the tuning step, the band jump and the config;
+- `leaf_cal.c` (id 5): the calibration;
+- `leaf_scope.c` (id 6): the band scope.
 
-The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 6 to 10) that the root streams through the same window.
+The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 7 to 11) that the root streams through the same window.
 
-Current footprint (2.13): HF.app 9711 B plus 3839 B of assets. Root 2684 / 2896 B, UI leaf 1185 / 1200 B (window `LEAF_WIN_SIZE` 0x4B0, tight), CTL leaf 1047 / 1200 B.
+Current footprint (2.15): HF.app 14622 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 

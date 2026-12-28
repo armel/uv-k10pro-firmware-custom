@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP, OUT = os.path.dirname(HERE), os.path.join(HERE, "out")
 MENU, UP, DOWN, EXIT, STAR, F, PTT, SIDE2, SIDE1, VM, BAND, AB = 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 20
 AM, USB, LSB, CW = range(4)
-LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal"]
+LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal", "leaf_scope"]
 fails = checks = 0
 
 
@@ -82,14 +82,15 @@ class Radio:
             self.do(f"k {k}")
         return self.state()
 
-    def state(self, png=None):
+    def state(self, png=None, scope=False):
         self.do("s")
         self.hex = re.search("SCREEN (.*)", self.out)[1]
         s = json.loads(re.search("STATE (.*)", self.out)[1])
         if png:
             shot(self.hex, png)
         # What the chip plays is what the app shows.
-        if not s["err"]:
+        if not s["err"] and not scope:
+            check(s["agc"] == 4 * s["gain"] - 4 if s["gain"] else s["agc"] == -1, f"{self.tag}: gain {s}")
             check(s["tuned"] == s["freq"] and s["vol"] == 63 and s["path"], f"{self.tag}: chip and app disagree {s}")
             want = s["bfo"] + (700 if s["ssb"] == CW else 0) + (s["freq"] * s["cal"] >> 14)
             check(s["ssb"] == AM or s["chipbfo"] == want and abs(want) < 16383, f"{self.tag}: BFO {s['chipbfo']}, not {want}")
@@ -249,6 +250,43 @@ def test_tuning():
     r.end("q")
 
 
+def test_gain():
+    r = Radio("gain")
+    check(r.state()["gain"] == 0, "automatic at first")
+    s = r.key(8); check(s["agc"] == 0, f"8 leaves the AGC, at the most gain {s}")
+    s = r.key(8, 8, 8); check(s["agc"] == 12, "less gain"); r.state("gain")
+    s = r.key(0); check(s["agc"] == 12, "kept from AM to USB (the chip restarts)")
+    s = r.key(*[8] * 12); check(s["agc"] == 36, "the least gain")
+    s = r.key(2); check(s["agc"] == 32, "more gain")
+    r.end(); r = Radio("gain", keep=True); s = r.state(); check(s["agc"] == 32, "kept after EXIT")
+    s = r.key(5); check(s["agc"] == -1, "automatic again")
+    s = r.key(2, 2); check(s["agc"] == 0, "2 leaves the AGC too")
+    r.key(STAR); s = r.key(2, 5, 8, EXIT); check(s["agc"] == 0, "2 5 8 are digits in a frequency")
+    r.end("q")
+
+
+def test_scope():
+    r = Radio("scope")
+    r.do("k 7"); r.do("n 70"); s = r.state("scope", scope=True)
+    check(s["vol"] == 0, "silent")
+    for _ in range(20):
+        r.do("k 11"); r.do("n 4")
+    r.state("scope-cursor", scope=True)
+    r.do("k 10"); s = r.state(); check((s["freq"], s["ssb"], s["help"]) == (9600, AM, 0), f"MENU tunes to the cursor {s}")
+    r.do("k 7"); r.do("n 70"); r.do("k 12"); r.do("n 3"); r.do("k 13"); s = r.state(); check(s["freq"] == 9600, "EXIT goes back")
+    r.do("k 7"); r.do("k 15"); r.do("n 70"); r.state("scope-10k", scope=True)
+    for _ in range(35):                                       # past the edge
+        r.do("k 12"); r.do("n 4")
+    r.do("n 66"); r.state("scope-moved", scope=True)
+    r.do("k 10"); s = r.state(); check(s["freq"] == 9250, f"past the edge {s}")
+    for khz, k in ((150, 12), (26100, 11)):                  # the ends of the range
+        r.key(*typed(khz)); r.do("k 7"); r.do("n 70"); r.do(f"k {k}"); r.do("n 70"); r.state(f"scope-{khz}", scope=True)
+        r.do("k 10"); check(r.state()["freq"] == khz, "stays in the range")
+    r.key(*typed(7100), 0, 0); r.key(UP); a = r.state(); r.do("k 7"); r.do("n 70"); r.do("k 13"); b = r.state()
+    check((a["ssb"], a["freq"], a["bfo"]) == (b["ssb"], b["freq"], b["bfo"]) and b["patches"] == a["patches"], f"LSB back as it was {b}")
+    r.end("q")
+
+
 def case(t):
     global fails, checks
     fails = checks = 0
@@ -259,7 +297,7 @@ def case(t):
 if __name__ == "__main__":
     build()
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
-        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning)))
+        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_scope)))
     for n, c, f in res:
         print(f"{n}: {c} checks, {f} failed")
     sys.exit(any(f for _, _, f in res))

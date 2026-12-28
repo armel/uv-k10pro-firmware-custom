@@ -9,14 +9,14 @@
  * 100 kHz in AM, and 10 Hz .. 5 kHz (BFO + VFO carry) in SSB/CW. 0 cycles
  * AM -> USB -> LSB -> CW, UP/DOWN tunes by the step, F cycles the step, * types
  * a frequency, SIDE1/SIDE2 change the band, VM opens the memories and the presets,
- * 9 calibrates, MENU shows the help pages, EXIT/PTT quit. The
+ * 2 / 5 / 8 set the gain, 7 opens the band scope, 9 calibrates, MENU shows the help pages, EXIT/PTT quit. The
  * frequency, mode and step are remembered. (FM was removed: this is not a broadcast app.)
  *
  * Paged form: this file is the resident root (bit-bang I2C driver, receiver
  * engine, key loop, shared state). The screen lives in leaf_ui.c and the
  * BW/SM/AVC, direct-entry, S-meter and config code in leaf_ctl.c, the memories and
  * presets in leaf_list.c and leaf_mem.c, the tuning in leaf_tune.c, the calibration in
- * leaf_cal.c, each swapped
+ * leaf_cal.c, the band scope in leaf_scope.c, each swapped
  * into the overlay window (leaf_cw.c, the CW decoder, is unbuilt).
  */
 #include "hf_app.h"
@@ -38,6 +38,7 @@ uint8_t err;                          /* 0 ok, 1 no ACK, 2 CTS timeout, 3 wrong 
 uint8_t st;                           /* last status byte */
 const uint8_t stepKHz[6]={1u,5u,10u,25u,50u,100u};
 int16_t bfo;                          /* SSB/CW fine-tune offset in Hz (0 in AM); carried into freq at +/-1 kHz */
+uint8_t gain;                         /* RF gain: 0 automatic (leaf_ctl.c) */
 int16_t cal;                          /* crystal correction (leaf_cal.c), 0 = none */
 const uint16_t stepHz[6]={10u,50u,100u,500u,1000u,5000u}; /* SSB/CW tuning steps in Hz (BFO + VFO carry) */
 uint8_t bwIdx=1u;                     /* bandwidth index in the current mode's set (narrow->wide), clamped on mode change */
@@ -226,7 +227,7 @@ void clampf(int32_t f){
 __attribute__((section(".text.entry"),used))
 void app_main(const app_api_t *api){
  A=api;err=0;st=0;
- A->leaf_load(LEAF_CTL);hf_cfg(0);                         /* saved mode / kHz / step / BW / SM / AVC (CTL leaf) */
+ A->leaf_load(LEAF_TUNE);hf_cfg(0);                        /* saved mode / kHz / step / BW / SM / AVC / gain */
  A->backlight_on();A->battery_sample();
  A->display_clear();A->print_bold("HF INIT",0,127,3);A->blit_full();
  uint16_t r47=A->bk_read(0x47);A->set_af(APP_AF_MUTE);     /* mute the BK4829 AF while the Si4732 plays */
@@ -261,7 +262,8 @@ void app_main(const app_api_t *api){
   if(fresh&&(k==APP_KEY_EXIT||k==APP_KEY_PTT))break;
   if(fresh&&k==APP_KEY_STAR){entry=1;ekhz=0;draw();continue;}          /* '*' : direct kHz entry */
   if(fresh&&k==APP_KEY_F){if(++stepIdx>=NSTEP)stepIdx=0;draw();continue;} /* F : cycle the step */
-  if(fresh&&(k==APP_KEY_K10_BAND||k==APP_KEY_K10_SIDE3)){hf_dsp(k);draw();continue;} /* BAND bandwidth / blue SIDE3 soft mute (CTL leaf) */
+  if(fresh&&(k==APP_KEY_K10_BAND||k==APP_KEY_K10_SIDE3||k==APP_KEY_2||k==APP_KEY_5||k==APP_KEY_8)){hf_dsp(k);draw();continue;} /* BAND bandwidth / blue SIDE3 soft mute / 2 5 8 gain (CTL leaf) */
+  if(fresh&&k==APP_KEY_7){A->leaf_load(LEAF_SCOPE);hf_scope();retune(ssb);draw();continue;} /* 7 : band scope */
   if(fresh&&k==APP_KEY_K10_AB){avc^=1u;hf_dsp(0);tune();draw();continue;} /* A/B : SSB/CW AVC on/off (in AM it only sets the preference). SSB_MODE latches at the next tune, hence tune() */
   if(fresh&&k==APP_KEY_MENU){help=1;draw();continue;}     /* MENU : help pages */
   if(fresh&&k==APP_KEY_0){                                /* 0 : cycle the mode (MENU until 2.7) */
@@ -277,7 +279,7 @@ void app_main(const app_api_t *api){
     A->leaf_load(side?LEAF_TUNE:LEAF_CAL);
     if(side)hf_band(k==APP_KEY_SIDE1);else hf_cal(false);
     retune(po);
-    if(!side&&!err){A->leaf_load(LEAF_CAL);hf_cal(true);A->leaf_load(LEAF_CTL);hf_cfg(1);} /* the calibration is saved at once */
+    if(!side&&!err){A->leaf_load(LEAF_CAL);hf_cal(true);A->leaf_load(LEAF_TUNE);hf_cfg(1);} /* the calibration is saved at once */
     draw();continue;}
   }
   if(step){                                                     /* UP/DOWN by the selected step */
@@ -290,6 +292,6 @@ void app_main(const app_api_t *api){
  static const uint8_t down[]={0x11};uint8_t r;
  if(err!=1)cmd(down,1,&r,0);
  A->audio_path(false);A->bk_write(0x47,r47);A->bk_write(0x33,r33save);
- A->leaf_load(LEAF_CTL);hf_cfg(1);                         /* save the settings if they changed */
+ A->leaf_load(LEAF_TUNE);hf_cfg(1);                        /* save the settings if they changed */
  for(unsigned n=0;n<3;){n=A->get_key()==APP_KEY_INVALID?n+1:0;A->backlight_update();A->delay_ms(10);}
 }

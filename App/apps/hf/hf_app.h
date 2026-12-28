@@ -23,12 +23,14 @@
 #define LEAF_CTL  1u                  /* BW / soft mute / AVC, direct kHz entry, S-meter, config (2.7). Seek (ex leaf 1) removed in 2.9 */
 #define LEAF_LIST 2u                  /* memories and presets: screen (2.14) */
 #define LEAF_MEM  3u                  /* memories and presets: keys, storage (2.14) */
-#define LEAF_TUNE 4u                  /* tuning step (ex root) and band jump (2.14) */
+#define LEAF_TUNE 4u                  /* tuning step (ex root), band jump, config (2.14) */
 #define LEAF_CAL  5u                  /* calibration (2.14) */
+#define LEAF_SCOPE 6u                 /* band scope (2.15) */
+#define GAIN_MAX  10u                 /* gain: 0 automatic, 1 the most to 10 the least */
 /* CW decoder DEACTIVATED (v2.1): leaf_cw.c kept in tree but unbuilt. Patch data
- * leaves start at PATCH_FIRST_LEAF_ID=6 (after CAL). To restore CW: build
- * it as leaf6 in build.sh (+ app.ld .leaf6), set PATCH_FIRST_LEAF_ID to 7 in
- * gen_assets.py, and re-add #define LEAF_CW 6u here plus the hf_cw() call. */
+ * leaves start at PATCH_FIRST_LEAF_ID=7 (after SCOPE). To restore CW: build
+ * it as leaf7 in build.sh (+ app.ld .leaf7), set PATCH_FIRST_LEAF_ID to 8 in
+ * gen_assets.py, and re-add #define LEAF_CW 7u here plus the hf_cw() call. */
 
 /* Overlay window base: where leaf_load drops a leaf. The resident patch loader
  * reads the patch data leaves here. Provided by app.ld (= LEAF_WIN_VMA). */
@@ -88,6 +90,7 @@ extern uint8_t  err;                  /* 0 ok, 1 no ACK, 2 CTS timeout, 3 wrong 
 extern uint8_t  st;                   /* last Si4732 status byte */
 extern const uint8_t stepKHz[6];
 extern int16_t  bfo;                  /* SSB/CW fine-tune offset, Hz (folded into the displayed freq) */
+extern uint8_t  gain;                 /* RF gain (GAIN_MAX) */
 extern int16_t  cal;                  /* crystal correction, 1/16384 Hz per kHz tuned (leaf_cal.c); SSB/CW only */
 extern const uint16_t stepHz[6];      /* SSB/CW tuning steps, Hz */
 extern uint8_t  bwIdx;                /* bandwidth index within the current mode's set */
@@ -107,12 +110,13 @@ void hf_draw(void);                   /* LEAF_UI:   full screen but the S-meter 
 void hf_dsp(uint8_t key);             /* LEAF_CTL:  cycle (BAND/SIDE3) or just apply (0) bandwidth + soft mute + AVC */
 void hf_entry(uint8_t k);             /* LEAF_CTL:  one fresh keypress of direct kHz entry (no drawing) */
 void hf_meter(void);                  /* LEAF_CTL:  S-meter (AM_RSQ_STATUS) on lines 3+5 + blit; no-op in entry and help */
-void hf_cfg(uint8_t save);            /* LEAF_CTL:  0 = load the 9 config bytes into the state, 1 = save them if changed */
+void hf_cfg(uint8_t save);            /* LEAF_TUNE: 0 = load the 10 config bytes into the state, 1 = save them if changed */
 void hf_show(void);                   /* LEAF_LIST: the screen of the memories or presets */
 bool hf_list(uint8_t k);              /* LEAF_MEM:  one key of them; true = tune to the new state */
 void hf_step(int32_t dir);            /* LEAF_TUNE: one step up (1) or down (-1), tuned */
 void hf_band(bool up);                /* LEAF_TUNE: the state goes to the next / previous band, the root tunes */
 void hf_cal(bool run);                /* LEAF_CAL:  false = ready the state, the root tunes, then true = the calibration screen */
+void hf_scope(void);                  /* LEAF_SCOPE: the band scope until closed; the root tunes */
 void hf_cw(void);                     /* LEAF_CW:   CW decoder (Goertzel + Morse, draws its own screen) */
 
 #endif /* HF_APP_H */
