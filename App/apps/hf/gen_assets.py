@@ -79,7 +79,7 @@ PRESETS = [
 HELP_LINES = 6
 HELP = [
     "0      Mode AM USB LSB CW",
-    "UP/DN  Tune by the step",
+    "< >    Tune by the step",
     "F      Step (digit underlined)",
     "BAND   Bandwidth",
     "SIDE3  Soft mute off/10/20 dB",

@@ -43,7 +43,7 @@ void hf_draw(void){
    A->asset_read((uint16_t)(HELP+((help-1u)*HELP_LINES+i)*32u),l,32u);
    A->print_tiny(l,2,(uint8_t)(1u+8u*i),false,true);
   }
-  A->print_tiny("MENU next  DOWN back  EXIT end",2,49,false,true);
+  A->print_tiny("MENU next  LEFT back  EXIT end",2,49,false,true);
   A->blit_status();A->blit_full();return;
  }
  if(entry){                                                    /* direct kHz entry: big typed value + hint */

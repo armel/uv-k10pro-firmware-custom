@@ -8,7 +8,7 @@ import concurrent.futures, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP, OUT = os.path.dirname(HERE), os.path.join(HERE, "out")
-MENU, UP, DOWN, EXIT, STAR, F, PTT, SIDE2, SIDE1, VM, BAND, AB = 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 20
+MENU, LEFT, RIGHT, EXIT, STAR, F, PTT, SIDE2, SIDE1, VM, BAND, AB = 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 20
 AM, USB, LSB, CW = range(4)
 LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal", "leaf_scope"]
 fails = checks = 0
@@ -131,27 +131,27 @@ def test_memories():
     check(r.key(STAR)["ask"] == 0 and r.state()["log"] == 0, "nothing to delete")
     check(r.key(F)["log"] == 1, "saved in the first one")
     s = r.key(EXIT); check(s["list"] == 0 and s["freq"] == 9500, "closed, the app still runs")
-    r.key(0, 0); s = r.key(*typed(7110)); s = r.key(UP, UP, UP)       # LSB, step 10 kHz -> index 0..
+    r.key(0, 0); s = r.key(*typed(7110)); s = r.key(RIGHT, RIGHT, RIGHT)       # LSB, step 10 kHz -> index 0..
     lsb = s; check(s["ssb"] == LSB and s["patches"] == 1, f"LSB {s}")
-    r.key(BAND, VM, DOWN, F); r.state("mem-two")
+    r.key(BAND, VM, RIGHT, F); r.state("mem-two")
     s = r.key(F); check(s["ask"] == 1 and s["log"] == 2, "asks before it replaces"); r.state("mem-ask")
-    s = r.key(DOWN); check(s["ask"] == 0 and s["log"] == 2, "another key: not replaced")
-    s = r.key(UP, UP, MENU); check((s["ssb"], s["freq"], s["list"], s["func"]) == (AM, 9500, 0, 0x11), f"back to AM {s}")
-    s = r.key(VM, DOWN, MENU)
+    s = r.key(RIGHT); check(s["ask"] == 0 and s["log"] == 2, "another key: not replaced")
+    s = r.key(LEFT, LEFT, MENU); check((s["ssb"], s["freq"], s["list"], s["func"]) == (AM, 9500, 0, 0x11), f"back to AM {s}")
+    s = r.key(VM, RIGHT, MENU)
     check((s["ssb"], s["freq"], s["bfo"], s["step"], s["bw"]) == (LSB, 7110, lsb["bfo"], lsb["step"], 2) and s["patches"] == 2, f"LSB again {s}")
     r.key(*typed(14200)); s = r.key(VM, F, F); check(s["log"] == 3 and s["ask"] == 0, "F twice replaces")
     s = r.key(MENU); check(s["freq"] == 14200, "the new one")
     s = r.key(VM, STAR); check(s["ask"] == 2, "asks before it deletes")
     s = r.key(STAR, MENU); check(s["log"] == 4 and s["list"] == 1, "deleted")
-    s = r.key(UP, UP); r.state("mem-last"); s = r.key(F, MENU); check(s["freq"] == 14200 and s["log"] == 5, "the last memory")
+    s = r.key(LEFT, LEFT); r.state("mem-last"); s = r.key(F, MENU); check(s["freq"] == 14200 and s["log"] == 5, "the last memory")
     out = r.end(); check("path=0" in out and "r33=4" in out and "chip=0" in out, f"exit: {out}")
     r = Radio("memories", keep=True); s = r.key(VM, MENU); check(s["freq"] == 9500, "kept after EXIT")
-    s = r.key(VM, UP, MENU); check(s["freq"] == 14200, "the last one too")
+    s = r.key(VM, LEFT, MENU); check(s["freq"] == 14200, "the last one too")
     for i in range(40):                                      # the log goes round its two sectors
         r.key(VM, F, F, EXIT)
-    s = r.key(VM, DOWN, MENU); check(s["freq"] == 9500, "all still there after 40 more writes")
+    s = r.key(VM, RIGHT, MENU); check(s["freq"] == 9500, "all still there after 40 more writes")
     r.end("q"); r = Radio("memories", keep=True); s = r.key(VM, MENU); check(s["freq"] == 9500, "kept after a switch-off")
-    r.do("u"); s = r.key(VM, F, F); check(s["ask"] in (1, 3), "no log"); s = r.key(DOWN, DOWN, F); check(s["ask"] == 3, "says it is not saved")
+    r.do("u"); s = r.key(VM, F, F); check(s["ask"] in (1, 3), "no log"); s = r.key(RIGHT, RIGHT, F); check(s["ask"] == 3, "says it is not saved")
     r.end("q")
 
 
@@ -167,7 +167,7 @@ def test_presets():
             r.state(f"presets-{i // 6 + 1}")
         s = r.key(MENU)
         check((s["freq"], ["AM", "USB", "LSB", "CW"][s["ssb"]], s["bfo"], s["list"], s["err"]) == (khz, mode, 0, 0, 0), f"preset {khz}: {s}")
-        r.key(VM, VM, DOWN)
+        r.key(VM, VM, RIGHT)
     s = r.key(MENU); check(s["freq"] == 3760, "round to the first")
     r.key(VM, VM, F, STAR); check(r.state()["log"] == 0, "F and * do nothing in the presets")
     r.end("q")
@@ -200,7 +200,7 @@ def test_bands():
 def test_calibration():
     r = Radio("cal")
     s = r.key(*typed(9600), 9); check((s["ssb"], s["freq"], s["cal"]) == (USB, 9600, 0), f"from AM {s}")
-    s = r.key(UP, UP, UP, UP); r.state("cal"); check(29 <= s["chipbfo"] <= 41, f"40 Hz {s}")
+    s = r.key(RIGHT, RIGHT, RIGHT, RIGHT); r.state("cal"); check(29 <= s["chipbfo"] <= 41, f"40 Hz {s}")
     s = r.key(0); check(s["ssb"] == LSB and s["cal"], "the other sideband")
     c = s["cal"]; s = r.key(MENU); check(s["cal"] == c and s["freq"] == 9600 and not s["bfo"], f"saved {s}"); r.state("after-cal")
     s = r.key(9, STAR); check(s["cal"] == 0, "* back to 0"); s = r.key(EXIT); check(s["cal"] == c, "EXIT cancels")
@@ -208,19 +208,19 @@ def test_calibration():
     r = Radio("cal", keep=True); s = r.state(); check(s["cal"] == c, "kept after a switch-off")
     for khz in (26100, 150, 3500):                           # the limits, and the largest BFO
         r.key(*typed(khz)); r.key(9)
-        for k in (UP, DOWN):
+        for k in (RIGHT, LEFT):
             for _ in range(8):
                 r.do(f"h {k} 6000")
             s = r.state(); check(900 < abs(s["cal"]) <= 1000 or khz == 150, f"limit {s}")
         r.key(EXIT)
-    r.key(*typed(26000)); r.key(9); r.do(f"h {UP} 9000"); r.do(f"h {UP} 9000"); r.key(MENU, 0, 0)
+    r.key(*typed(26000)); r.key(9); r.do(f"h {RIGHT} 9000"); r.do(f"h {RIGHT} 9000"); r.key(MENU, 0, 0)
     check(r.state()["ssb"] in (USB, CW, AM, LSB), "mode")
-    r.key(F, F, F, F); r.do(f"h {DOWN} 9000"); r.state(); r.do(f"h {UP} 9000"); r.state()
+    r.key(F, F, F, F); r.do(f"h {LEFT} 9000"); r.state(); r.do(f"h {RIGHT} 9000"); r.state()
     # Tuned beside a whole kHz: it starts on the nearest one.
     r.end("q"); r = Radio("cal2"); r.key(0, *typed(7000)); s = r.state()
     while s["step"]:
         s = r.key(F)
-    r.key(F, F, F); s = r.key(UP, UP); check(s["bfo"] == 1000, f"{s}"); s = r.key(DOWN); s = r.key(DOWN, DOWN); check(s["bfo"] == -500, f"{s}")
+    r.key(F, F, F); s = r.key(RIGHT, RIGHT); check(s["bfo"] == 1000, f"{s}"); s = r.key(LEFT); s = r.key(LEFT, LEFT); check(s["bfo"] == -500, f"{s}")
     s = r.key(9); check(s["freq"] == 7000 and s["bfo"] == 0, f"nearest kHz {s}")
     r.end("q")
 
@@ -231,16 +231,16 @@ def test_tuning():
     r.key(0, *typed(14000))
     for i in range(6):
         s0 = r.key(F); st = [10, 50, 100, 500, 1000, 5000][s0["step"]]
-        for k, sign in ((UP, 1), (DOWN, -1), (DOWN, -1), (UP, 1)):
+        for k, sign in ((RIGHT, 1), (LEFT, -1), (LEFT, -1), (RIGHT, 1)):
             hz = lambda s: s["freq"] * 1000 + s["bfo"]
             a = r.state(); n = 0
             for _ in range(8):
                 b = r.key(k); check(hz(b) - hz(a) == sign * st, f"step {st}: {a} {b}"); a = b
     for i in range(3):
         r.key(0)
-    check(r.state()["ssb"] == AM, "AM"); a = r.state(); b = r.key(UP); check(b["freq"] - a["freq"] == [1, 5, 10, 25, 50, 100][a["step"]], "AM step")
-    r.key(*typed(26100)); check(r.key(UP)["freq"] == 26100, "top"); r.key(*typed(150)); check(r.key(DOWN)["freq"] == 150, "bottom")
-    r.key(MENU); r.state("help-1"); r.key(MENU); r.state("help-2"); r.key(MENU); r.state("help-3"); s = r.key(MENU); check(s["help"] == 0, "3 help pages")
+    check(r.state()["ssb"] == AM, "AM"); a = r.state(); b = r.key(RIGHT); check(b["freq"] - a["freq"] == [1, 5, 10, 25, 50, 100][a["step"]], "AM step")
+    r.key(*typed(26100)); check(r.key(RIGHT)["freq"] == 26100, "top"); r.key(*typed(150)); check(r.key(LEFT)["freq"] == 150, "bottom")
+    r.key(MENU); r.state("help-1"); r.key(RIGHT); r.state("help-2"); check(r.key(RIGHT)["help"] == 3 and r.key(LEFT)["help"] == 2, "LEFT and RIGHT turn the pages"); r.key(MENU); r.state("help-3"); s = r.key(MENU); check(s["help"] == 0, "3 help pages")
     r.key(VM); r.do("w"); check(r.state()["list"] == 1, "woken in the list"); r.key(PTT); s = r.state(); check(s["list"] == 0, "PTT closes the list")
     out = r.end(); check("END" in out, "EXIT quits")
     # The settings of 2.13 (7 bytes) are read.
@@ -270,19 +270,19 @@ def test_scope():
     r.do("k 7"); r.do("n 70"); s = r.state("scope", scope=True)
     check(s["vol"] == 0, "silent")
     for _ in range(20):
-        r.do("k 11"); r.do("n 4")
+        r.do("k 12"); r.do("n 4")
     r.state("scope-cursor", scope=True)
     r.do("k 10"); s = r.state(); check((s["freq"], s["ssb"], s["help"]) == (9600, AM, 0), f"MENU tunes to the cursor {s}")
-    r.do("k 7"); r.do("n 70"); r.do("k 12"); r.do("n 3"); r.do("k 13"); s = r.state(); check(s["freq"] == 9600, "EXIT goes back")
+    r.do("k 7"); r.do("n 70"); r.do("k 11"); r.do("n 3"); r.do("k 13"); s = r.state(); check(s["freq"] == 9600, "EXIT goes back")
     r.do("k 7"); r.do("k 15"); r.do("n 70"); r.state("scope-10k", scope=True)
     for _ in range(35):                                       # past the edge
-        r.do("k 12"); r.do("n 4")
+        r.do("k 11"); r.do("n 4")
     r.do("n 66"); r.state("scope-moved", scope=True)
     r.do("k 10"); s = r.state(); check(s["freq"] == 9250, f"past the edge {s}")
-    for khz, k in ((150, 12), (26100, 11)):                  # the ends of the range
+    for khz, k in ((150, 11), (26100, 12)):                  # the ends of the range
         r.key(*typed(khz)); r.do("k 7"); r.do("n 70"); r.do(f"k {k}"); r.do("n 70"); r.state(f"scope-{khz}", scope=True)
         r.do("k 10"); check(r.state()["freq"] == khz, "stays in the range")
-    r.key(*typed(7100), 0, 0); r.key(UP); a = r.state(); r.do("k 7"); r.do("n 70"); r.do("k 13"); b = r.state()
+    r.key(*typed(7100), 0, 0); r.key(RIGHT); a = r.state(); r.do("k 7"); r.do("n 70"); r.do("k 13"); b = r.state()
     check((a["ssb"], a["freq"], a["bfo"]) == (b["ssb"], b["freq"], b["bfo"]) and b["patches"] == a["patches"], f"LSB back as it was {b}")
     r.end("q")
 

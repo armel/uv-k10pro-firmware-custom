@@ -17,7 +17,7 @@ static uint8_t hf_key(hf_keys_t *s){
   if(k==APP_KEY_WAKE){s->prev=APP_KEY_INVALID;return k;}
   if(k==APP_KEY_SAVER){s->prev=APP_KEY_INVALID;continue;}
   if(k!=s->prev){s->prev=k;s->rep=now+400u;if(k!=APP_KEY_INVALID)return k;}
-  else if((k==APP_KEY_UP||k==APP_KEY_DOWN)&&(int32_t)(now-s->rep)>=0){s->rep=now+120u;return k;}
+  else if((k==KEY_RIGHT||k==KEY_LEFT)&&(int32_t)(now-s->rep)>=0){s->rep=now+120u;return k;}
  }
 }
 
@@ -55,13 +55,13 @@ void hf_cal(bool run){
   A->print_bold(l,0,127,2);
   if(freq<4000u)A->print_tiny("BETTER ABOVE 4 MHz",2,25,false,true);
   A->print_tiny("0 USB/LSB: make both the same",2,33,false,true);
-  A->print_tiny("UP/DOWN adjust  * back to 0",2,41,false,true);
+  A->print_tiny("LEFT/RIGHT adjust  * back to 0",2,41,false,true);
   A->print_tiny("MENU save  EXIT cancel",2,49,false,true);
   A->blit_status();A->blit_full();
   uint8_t k=hf_key(&ks);
   int16_t c=cal;
-  if(k==APP_KEY_UP)c=(int16_t)(c+d);
-  else if(k==APP_KEY_DOWN)c=(int16_t)(c-d);
+  if(k==KEY_RIGHT)c=(int16_t)(c+d);
+  else if(k==KEY_LEFT)c=(int16_t)(c-d);
   else if(k==APP_KEY_STAR)c=0;
   else if(k==APP_KEY_0){ssb^=3u;tune();}                   /* USB <-> LSB */
   else if(k==APP_KEY_MENU)break;

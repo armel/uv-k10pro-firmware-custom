@@ -25,8 +25,8 @@ bool hf_list(uint8_t k){
  const uint8_t n=pr?N_PRESETS:MEMS,was=ask;
  uint8_t *s=&sel[pr];mem_t *m=&mem[*s];                    /* m: in the memories only */
  ask=0;
- if(k==APP_KEY_UP)*s=(uint8_t)((*s?*s:n)-1u);
- else if(k==APP_KEY_DOWN){if(++*s>=n)*s=0;}
+ if(k==KEY_LEFT)*s=(uint8_t)((*s?*s:n)-1u);
+ else if(k==KEY_RIGHT){if(++*s>=n)*s=0;}
  else if(k==APP_KEY_K10_VM)list^=3u;
  else if(k==APP_KEY_EXIT||k==APP_KEY_PTT)list=0;
  else if(pr){

@@ -7,7 +7,7 @@
  * broadcast sub-bands, no gaps), with AM envelope and USB / LSB / CW via the
  * SSB patch. The tuning step is user-selectable: 1 / 5 / 10 / 25 / 50 /
  * 100 kHz in AM, and 10 Hz .. 5 kHz (BFO + VFO carry) in SSB/CW. 0 cycles
- * AM -> USB -> LSB -> CW, UP/DOWN tunes by the step, F cycles the step, * types
+ * AM -> USB -> LSB -> CW, LEFT/RIGHT tunes by the step, F cycles the step, * types
  * a frequency, SIDE1/SIDE2 change the band, VM opens the memories and the presets,
  * 2 / 5 / 8 set the gain, 7 opens the band scope, 9 calibrates, MENU shows the help pages, EXIT/PTT quit. The
  * frequency, mode and step are remembered. (FM was removed: this is not a broadcast app.)
@@ -244,14 +244,14 @@ void app_main(const app_api_t *api){
   bool fresh=k!=prev;prev=k;
   if(fresh)rep=now+300;
   if(entry){if(fresh){hf_entry(k);draw();}A->backlight_update();continue;} /* direct kHz entry: handled in the CTL leaf */
-  if(help){                                              /* help (MENU): MENU/UP next page (past the last closes), DOWN previous, EXIT/PTT closes */
+  if(help){                                              /* help (MENU): MENU/RIGHT next page (past the last closes), LEFT previous, EXIT/PTT closes */
    if(fresh&&k!=APP_KEY_INVALID){
     if(k==APP_KEY_EXIT||k==APP_KEY_PTT)help=0;
-    else if(k==APP_KEY_DOWN){if(help>1u)help--;}
-    else if(k==APP_KEY_MENU||k==APP_KEY_UP){if(++help>HELP_PAGES)help=0;}
+    else if(k==KEY_LEFT){if(help>1u)help--;}
+    else if(k==APP_KEY_MENU||k==KEY_RIGHT){if(++help>HELP_PAGES)help=0;}
     draw();}
    A->backlight_update();continue;}
-  bool step=(k==APP_KEY_UP||k==APP_KEY_DOWN)&&(fresh||(int32_t)(now-rep)>=0);
+  bool step=(k==KEY_RIGHT||k==KEY_LEFT)&&(fresh||(int32_t)(now-rep)>=0);
   if(step&&!fresh)rep=now+150;
   if(list||(fresh&&k==APP_KEY_K10_VM)){                         /* 2.14: VM memories and presets */
    if(step||(fresh&&k!=APP_KEY_INVALID)){
@@ -282,8 +282,8 @@ void app_main(const app_api_t *api){
     if(!side&&!err){A->leaf_load(LEAF_CAL);hf_cal(true);A->leaf_load(LEAF_TUNE);hf_cfg(1);} /* the calibration is saved at once */
     draw();continue;}
   }
-  if(step){                                                     /* UP/DOWN by the selected step */
-   A->leaf_load(LEAF_TUNE);hf_step(k==APP_KEY_UP?1:-1);
+  if(step){                                                     /* LEFT/RIGHT by the selected step */
+   A->leaf_load(LEAF_TUNE);hf_step(k==KEY_RIGHT?1:-1);
    draw();
   }
   if(err==0&&now-last>=300){last=now;hf_meter();}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. (CW decoder deactivated: CW is an aural mode drawn here like AM/USB/LSB; to restore see build.sh + hf_app.h LEAF_CW/hf_cw) */

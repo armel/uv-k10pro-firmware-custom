@@ -59,14 +59,14 @@ void hf_scope(void){
   const uint8_t k=A->get_key();const uint32_t now=A->ticks_ms();
   const int32_t at=mid+((int32_t)cur-MID)*st;
   if(k!=prev){prev=k;rep=now+400u;}
-  else if((k!=APP_KEY_UP&&k!=APP_KEY_DOWN)||(int32_t)(now-rep)<0)continue;
+  else if((k!=KEY_RIGHT&&k!=KEY_LEFT)||(int32_t)(now-rep)<0)continue;
   if(k==APP_KEY_EXIT||k==APP_KEY_PTT)break;
   if(k==APP_KEY_MENU){freq=home;bfo=0;clampf(at);break;}
   if(k==APP_KEY_F){st=(uint8_t)(st==1u?5u:st==5u?10u:1u);mid=at;cur=MID;clear=true;}
-  else if(k==APP_KEY_UP||k==APP_KEY_DOWN){
-   const int32_t to=k==APP_KEY_UP?at+st:at-st;
+  else if(k==KEY_RIGHT||k==KEY_LEFT){
+   const int32_t to=k==KEY_RIGHT?at+st:at-st;
    if(!in(to))continue;
-   cur=(uint8_t)(k==APP_KEY_UP?cur+1u:cur-1u);
+   cur=(uint8_t)(k==KEY_RIGHT?cur+1u:cur-1u);
    if(cur>=PTS){mid=to;cur=MID;clear=true;}                /* past an edge: the scope moves on */
   }
  }

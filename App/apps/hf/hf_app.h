@@ -21,6 +21,10 @@
  * the resident loader reads with leaf_load, never executed. */
 #define LEAF_UI   0u                  /* screen + dec */
 #define LEAF_CTL  1u                  /* BW / soft mute / AVC, direct kHz entry, S-meter, config (2.7). Seek (ex leaf 1) removed in 2.9 */
+/* The two arrows of the K10 are LEFT and RIGHT (2.17): RIGHT increases, as nav_dir(). */
+#define KEY_LEFT  APP_KEY_UP
+#define KEY_RIGHT APP_KEY_DOWN
+
 #define LEAF_LIST 2u                  /* memories and presets: screen (2.14) */
 #define LEAF_MEM  3u                  /* memories and presets: keys, storage (2.14) */
 #define LEAF_TUNE 4u                  /* tuning step (ex root), band jump, config (2.14) */

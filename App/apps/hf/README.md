@@ -20,7 +20,7 @@ S ||||||||||||.........     S-meter
 ```
 
 - **Status bar**: the mode (inverted), then the name of the band you are in when there is one: amateur bands (IARU Region 1) as `40m HAM`, broadcast bands as `41m BC`, `MW BC`, `LW BC`. Outside a listed band it stays empty.
-- **Frequency**: in MHz, in the big digits of the radio's main screen. In USB/LSB/CW the two small digits after the kHz are the hundreds and tens of Hz; AM shows whole kHz. The digit that `UP`/`DOWN` changes is underlined (for the 5 / 25 / 50 / 500 steps, the digit they act on).
+- **Frequency**: in MHz, in the big digits of the radio's main screen. In USB/LSB/CW the two small digits after the kHz are the hundreds and tens of Hz; AM shows whole kHz. The digit that `LEFT`/`RIGHT` changes is underlined (for the 5 / 25 / 50 / 500 steps, the digit they act on).
 - **S-meter**: the Si4732 RSSI, read every 300 ms. S9 = 34 dBuV (50 uV), 6 dB per S unit below, then the bar continues past +20 dB. The line below gives the level in dBuV and the SNR in dB. On the K10 the Si4732 sees the signal after the radio's own RF gain, so 49 dB is subtracted (`HF_RSSI_OFS` in `leaf_ctl.c`) to show the level at the antenna. That offset was measured with a tinySA: -73 dBm injected at the antenna reads 83 dBuV at the chip, flat from 3.5 to 14.2 MHz. The chip reading saturates at 99 dBuV, so the meter tops out near S9+16. The SNR is capped around 25 dB by the chip.
 - **Bottom line**: bandwidth, soft mute and (USB/LSB/CW) AVC. A setting is shown inverted when it is active, plain when it is off. The current step is on the right.
 
@@ -29,8 +29,8 @@ S ||||||||||||.........     S-meter
 | Key | Action |
 |-----|--------|
 | `0` | cycle the mode: AM -> USB -> LSB -> CW -> AM |
-| `MENU` | help: numbered pages listing every key (`MENU`/`UP` next page, `DOWN` previous, `EXIT` closes; `MENU` on the last page closes too) |
-| `UP` / `DOWN` | tune by the step (hold to repeat) |
+| `MENU` | help: numbered pages listing every key (`MENU`/`RIGHT` next page, `LEFT` previous, `EXIT` closes; `MENU` on the last page closes too) |
+| `LEFT` / `RIGHT` | tune down / up by the step (hold to repeat) |
 | `F` | cycle the step |
 | `BAND` | cycle the receive bandwidth |
 | blue `SIDE3` | cycle the soft mute: off / 10 dB / 20 dB |
@@ -72,7 +72,7 @@ In AM the keys go through the broadcast bands, in USB/LSB/CW through the amateur
 
 | Key | Memories | Presets |
 |-----|----------|---------|
-| `UP` / `DOWN` | move (hold to repeat) | same |
+| `LEFT` / `RIGHT` | move (hold to repeat) | same |
 | `MENU` | tune to it and close | same |
 | `F` | save the current station here; a used memory asks for `F` again | |
 | `*` | delete, asks for `*` again | |
@@ -91,7 +91,7 @@ Corrects the error of the Si4732's crystal in USB/LSB/CW. AM is not affected: it
 
 1. In AM, tune to a strong broadcast station, preferably above 9 MHz: the higher the frequency, the finer the correction. Broadcast stations are exactly on a whole kHz.
 2. Press `9`. The app goes to USB on the nearest whole kHz.
-3. Press `0` to switch between USB and LSB. If the voice or music has a different pitch in the two, adjust with `UP` / `DOWN` (10 Hz a step) until both sound the same.
+3. Press `0` to switch between USB and LSB. If the voice or music has a different pitch in the two, adjust with `LEFT` / `RIGHT` (10 Hz a step) until both sound the same.
 4. `MENU` saves, `EXIT` cancels, `*` goes back to no correction.
 
 One calibration is enough for all bands: the correction is stored in proportion to the frequency. The limit is 61 ppm (1.6 kHz at 26 MHz).
@@ -106,7 +106,7 @@ Use it when a strong station nearby makes the one you want weak or noisy, or on 
 
 Shows the signal level on 63 frequencies around the one you listen to. The Si4732 has a single receiver, so it is tuned to each in turn: **there is no sound while the scope is open**, and a signal shorter than a sweep can be missed.
 
-- `UP` / `DOWN` move the arrow (hold to repeat); its dotted line goes down to the signal it points at; past an edge, the scope moves on.
+- `LEFT` / `RIGHT` move the arrow (hold to repeat); its dotted line goes down to the signal it points at; past an edge, the scope moves on.
 - `MENU` tunes to the arrow and closes, `EXIT` goes back to where you were.
 - `F` changes the spacing: 1, 5 or 10 kHz (62, 310 or 620 kHz wide). A signal between two points can be missed at 5 and 10 kHz.
 
@@ -190,7 +190,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 7 to 11) that the root streams through the same window.
 
-Current footprint (2.16): HF.app 14714 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.17): HF.app 14718 B plus 3837 B of assets, and 8 KB of log. Root 2888 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 
