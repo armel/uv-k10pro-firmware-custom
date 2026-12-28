@@ -173,7 +173,7 @@ void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)+(((int32_t)freq
  * leaf adds the meter and blits. CTL stays resident afterwards, so the key
  * handlers (hf_dsp / hf_entry) and the periodic meter refresh call it without
  * a reload. */
-static void draw(void){feeding=false;if(list){A->leaf_load(LEAF_LIST);hf_show();return;}A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter(true);}
+static void draw(void){if(list){A->leaf_load(LEAF_LIST);hf_show();return;}A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter();}
 
 static void power_up(void){
  GB(0x18)=SCL|SDA;sda_out(true);A->delay_ms(10);       /* bus idle high */
@@ -293,7 +293,7 @@ void app_main(const app_api_t *api){
    A->leaf_load(LEAF_TUNE);hf_step(k==KEY_RIGHT?1:-1);
    draw();
   }
-  if(err==0&&now-last>=300){last=now;hf_meter(false);}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. */
+  if(err==0&&now-last>=300){last=now;hf_meter();}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. */
   A->backlight_update();
  }
  static const uint8_t down[]={0x11};uint8_t r;

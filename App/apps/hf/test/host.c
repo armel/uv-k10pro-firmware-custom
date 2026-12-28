@@ -73,8 +73,9 @@ static void nop(void) {}
 /* The audio on PA4: 16-bit samples at 4 kHz (cw.raw), then silence. */
 static int16_t *au; static size_t n_au; static uint64_t cyc; static bool cap;
 static uint32_t h_cyc(void) { static uint64_t ms; cyc += 40; now += (uint32_t)(cyc / 48000 - ms); ms = cyc / 48000; return (uint32_t)cyc; }
-static void h_open(void) { cap = true; } static void h_close(void) { cap = false; }
-static uint16_t h_smp(void) { if (!cap) printf("ADC not open\n"); cyc += 260; size_t i = cyc / 12000; return (uint16_t)(2048 + (i < n_au ? au[i] / 8 : (int)(i % 3) - 1)); }
+static uint64_t au0;                            /* the audio starts when the ADC is first opened */
+static void h_open(void) { if (!cap && !au0) au0 = cyc; cap = true; } static void h_close(void) { cap = false; }
+static uint16_t h_smp(void) { if (!cap) printf("ADC not open\n"); cyc += 260; size_t i = (cyc - au0) / 12000; return (uint16_t)(2048 + (i < n_au ? au[i] / 8 : (int)(i % 3) - 1)); }
 static unsigned blits, feeds, fpos = 1048;      /* whole-screen bursts, whole screens sent byte by byte */
 static void h_blit(void) { memcpy(lcd, fb, sizeof fb); blits++; fpos = 9999; }
 static bool h_feed(unsigned n)

@@ -44,7 +44,7 @@ void hf_draw(void){
    A->print_tiny(l,2,(uint8_t)(1u+8u*i),false,true);
   }
   A->print_tiny("MENU next  LEFT back  EXIT end",2,49,false,true);
-  A->blit_status();A->blit_full();return;
+  return;
  }
  if(entry){                                                    /* direct kHz entry: big typed value + hint */
   char e[12];
@@ -53,7 +53,7 @@ void hf_draw(void){
   A->display_freq(e,4,1,false);
   A->print_tiny("kHz",100,17,false,true);
   A->print_tiny("* OK  EXIT ANN",2,49,false,true);
-  A->blit_status();A->blit_full();return;
+  return;
  }
  uint8_t ml=(uint8_t)((ssb==1||ssb==2)?3u:2u);
  A->print_inverse(md[ssb],16,0,true,true,(uint8_t)(16u+4u*ml)); /* mode chip in the status bar */
@@ -86,5 +86,5 @@ void hf_draw(void){
   if(v>=1000u){v/=1000u;k=true;}
   char *o=A->append_u32(sp+5,v);if(k)*o++='k';else{*o++='H';*o++='z';}*o=0;
   A->print_tiny(sp,(uint8_t)(128u-4u*(uint8_t)(o-sp)),49,false,true);}
- /* no blit: the root calls hf_meter (leaf_ctl) next, which draws the meter and blits */
+ /* nothing sent here: the root calls hf_meter (leaf_ctl) next, which draws the meter and sends every screen */
 }

@@ -271,6 +271,10 @@ def test_quiet():
     for mode in range(4):
         a = r.state(); r.do("n 200"); b = r.state()
         check(b["blits"] == a["blits"] and b["feeds"] - a["feeds"] >= 10, f"mode {mode}: the meter {a} {b}")
+        r.do("k 14")
+        for k in (7, 1, 0, 5, 10):                      # a frequency typed
+            r.do(f"k {k}")
+        s = r.state(); check(s["freq"] == 7105 and s["blits"] == b["blits"], f"mode {mode}: typing a frequency {s}")
         for k in (12, 10, 13, 12, 12):                  # keys at any moment of a screen going out
             r.do(f"k {k}"); r.do("n 3")
         r.key(0)

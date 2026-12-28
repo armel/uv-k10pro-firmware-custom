@@ -174,7 +174,7 @@ The speed is learnt from what is received, so the first characters may be wrong.
 
 How it works: the Si4732's audio also reaches the processor's PA4 pin. The level of the tone is compared with the noise, read on 12 other pitches in turn, which makes it independent of the AVC. The filters get faster as the Morse does. `cw_core.h` has no hardware in it: `test/cw_host.c` runs it on a recording.
 
-The signal meter and the CW decoder send the screen a byte at a time (the resident `lcd_feed`): a whole screen sent at once, an 11 ms burst, was heard as a tick 3 or 4 times a second (2.21).
+While the receiver plays, every screen is sent a byte at a time (the resident `lcd_feed`): a whole screen sent at once, an 11 ms burst, was heard as a tick at each refresh of the meter and at each digit typed (2.21, 2.22). Only the start-up, calibration and band scope screens are still sent at once.
 
 ## Persistence
 
@@ -203,7 +203,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 9 to 13) that the root streams through the same window.
 
-Current footprint (2.21): HF.app 17386 B plus 3840 B of assets, and 8 KB of log. Root 2884 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.22): HF.app 17342 B plus 3840 B of assets, and 8 KB of log. Root 2872 / 2896 B and UI leaf 1181 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 

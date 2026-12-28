@@ -51,5 +51,5 @@ void hf_show(void){
  char h[32];                                               /* the keys, or the question of leaf_mem */
  A->asset_read((uint16_t)(HINTS+(ask?ask+1u:pr)*32u),h,32u);
  A->print_tiny(h,2,49,false,true);
- A->blit_status();A->blit_full();
+ feeding=A->lcd_feed(0);
 }
