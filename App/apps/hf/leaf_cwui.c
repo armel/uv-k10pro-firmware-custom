@@ -10,6 +10,7 @@
 #include "cw_core.h"
 
 #define TUNE_HZ 20
+#define SCALE_X(hz) (9u+((hz)-450u)/5u)
 #define LINE    (CW_COLS+1u)
 #define LAST    ((CW_ROWS-1u)*LINE)
 
@@ -17,7 +18,7 @@ static char *num(char *o,uint32_t v,const char *u){o=A->append_u32(o,v);while(*u
 
 /* A new character in the last row; a full row goes up. True: draw it. */
 static bool add(cw_app_t *w){
- char *const r=w->t+LAST;const char ch=w->ch;
+ char *const r=w->t+LAST;const char ch=cw_char(w->ch);
  if(ch==' '){
   if(!w->col)return false;
   const char l=r[w->col-1u];
@@ -40,6 +41,7 @@ bool hf_cwui(void *state){
   cw_init(&w->c);
   prop(0x3302,0);                                          /* no soft mute: the root puts it back */
  }
+ if(w->c.idle>=CW_STAY)cw_find(&w->c);
  const uint8_t k=w->key;
  if(w->ch){if(!add(w))return true;}
  else if(k==APP_KEY_EXIT||k==APP_KEY_PTT){
@@ -62,9 +64,18 @@ bool hf_cwui(void *state){
  const uint32_t khz=f/100u;f-=khz*100u;
  o=num(l,khz,".");*o++=(char)('0'+f/10u);*o++=(char)('0'+f%10u);*o=0;
  A->print_tiny(l,2,1,false,true);
- o=num(l,((uint32_t)w->c.f*1000u)>>14," Hz  ");*num(o,3840u/w->c.dot," WPM")=0;
- A->print_tiny(l,66,1,false,true);
+ const uint16_t hz=(uint16_t)(((uint32_t)w->c.m[0].f*1000u)>>14);
+ l[0]='T';l[1]='O';l[2]='N';l[3]='E';l[4]=' ';o=num(l+5,hz," Hz ");*num(o,3840u/w->c.dot," WPM")=0;
+ A->print_tiny(l,54,1,false,true);
  for(uint8_t r=0;r<CW_ROWS;r++)A->print_bold(w->t+r*LINE,0,0,(uint8_t)(r+1u));
+ /* Tuning: 5 Hz a pixel, a post at 700 Hz, a dot at the pitch heard: fixed when
+  * within 15 Hz, else it flashes. No dot: nothing heard for a second. */
+ uint8_t *const p=A->fb[5];
+ for(uint8_t x=9;x<120u;x+=5u)p[x]=0x10u;
+ p[SCALE_X(700u)]=0xffu;
+ w->blink=!w->blink;
+ if(w->c.idle<200u&&((hz>=685u&&hz<=715u)||w->blink))
+  for(uint8_t x=0;x<7u;x++)p[SCALE_X(hz)-3u+x]|=(x==0||x==6u)?0x38u:(x==1u||x==5u)?0x7cu:0xfeu;
  A->print_tiny("< > tune  * clear  EXIT",2,49,false,true);
  A->blit_status();A->blit_full();
  return true;

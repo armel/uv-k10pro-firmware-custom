@@ -163,14 +163,16 @@ The patch is Silicon Labs proprietary firmware, redistributed by the community t
 
 ## CW decoder (`4`)
 
-In CW, `4` opens a Morse decoder. The sound stays on. The screen shows the frequency, the pitch the decoder is on, the speed in words per minute and the last four rows of text.
+In CW, `4` opens a Morse decoder. The sound stays on. The screen shows the frequency, the pitch of the tone the decoder listens to (`TONE`), the speed in words per minute, the last four rows of text and a tuning scale.
 
-- `LEFT` / `RIGHT` tune by 20 Hz (hold to repeat), without stopping the decoder. Bring the station near 700 Hz; the decoder then follows its pitch by itself, within about 50 Hz.
+- **Tuning scale**: the post is 700 Hz, the dot is the tone heard, on the left when it is lower, on the right when it is higher (5 Hz a pixel). It flashes, and is fixed within 15 Hz of 700 Hz. No dot: nothing heard for a second.
+
+- `LEFT` / `RIGHT` tune by 20 Hz (hold to repeat), without stopping the decoder. The decoder looks for a tone between 450 and 1000 Hz and follows it, so 700 Hz is not required to decode, but it leaves the most room on both sides. After 4.5 s without a mark it looks for another tone.
 - `*` clears the text, `EXIT` closes.
 
 The speed is learnt from what is received, so the first characters may be wrong. `_` is a character that was not recognised. It decodes what is clearly heard: a signal weaker than the noise is not readable, and noise alone gives a few stray letters. The soft mute is off while the decoder is open.
 
-How it works: the Si4732's audio also reaches the processor's PA4 pin. The level of the pitch is compared with the level beside it (150 and 220 Hz on each side), which makes it independent of the AVC. The filters get faster as the Morse does. `cw_core.h` has no hardware in it: `test/cw_host.c` runs it on a recording.
+How it works: the Si4732's audio also reaches the processor's PA4 pin. The level of the tone is compared with the noise, read on 12 other pitches in turn, which makes it independent of the AVC. The filters get faster as the Morse does. `cw_core.h` has no hardware in it: `test/cw_host.c` runs it on a recording.
 
 ## Persistence
 
@@ -199,7 +201,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 9 to 13) that the root streams through the same window.
 
-Current footprint (2.19): HF.app 16826 B plus 3840 B of assets, and 8 KB of log. Root 2876 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.20): HF.app 17158 B plus 3840 B of assets, and 8 KB of log. Root 2876 / 2896 B and UI leaf 1197 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 

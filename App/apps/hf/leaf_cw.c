@@ -3,7 +3,7 @@
  *
  * HF leaf CW (2.19): the Morse decoder (4, in CW), listening. The Si4732's audio
  * reaches the processor on PA4; cw_core.h does the decoding. It returns when there
- * is something for leaf_cwui.c: a character or a key. It calls only resident root
+ * is something for leaf_cwui.c: a character, a key, or the tuning dot to move. It calls only resident root
  * services, never another leaf (OVERLAY NOCROSSREFS).
  */
 #include "hf_app.h"
@@ -17,7 +17,7 @@ void hf_cw(void *state){
  A->af_capture_open();                                     /* stays open until the end: no effect the next times */
  w->ch=0;w->key=APP_KEY_INVALID;
  uint32_t next=A->cycles_48mhz();
- for(uint8_t n=0;;){
+ for(uint8_t n=0,m=0;;){
   bool hop;
   do{
    while((int32_t)(A->cycles_48mhz()-next)<0);
@@ -34,6 +34,7 @@ void hf_cw(void *state){
   if(act){w->prev=k;w->wait=10;}
   else if(k==KEY_LEFT||k==KEY_RIGHT){if(w->wait)w->wait--;act=!w->wait;} /* held: repeats */
   if(act&&k!=APP_KEY_INVALID){w->key=k;return;}
+  if((++m>=6u&&w->c.idle<250u)||w->c.idle>=CW_STAY){w->key=APP_KEY_WAKE;return;} /* the tuning dot, 4 times a second while a tone is heard; another pitch to try */
   next=A->cycles_48mhz();
  }
 }

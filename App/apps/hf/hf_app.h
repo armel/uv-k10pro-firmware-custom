@@ -120,7 +120,7 @@ void hf_band(bool up);                /* LEAF_TUNE: the state goes to the next /
 void hf_cal(bool run);                /* LEAF_CAL:  false = ready the state, the root tunes, then true = the calibration screen */
 void hf_msg(bool patch);              /* LEAF_CAL:  the start-up screen, or the one of the patch load */
 void hf_scope(void);                  /* LEAF_SCOPE: the band scope until closed; the root tunes */
-#define CW_STATE 224u                 /* bytes of the decoder's state (cw_app_t, cw_core.h) */
+#define CW_STATE 256u                 /* bytes of the decoder's state (cw_app_t, cw_core.h) */
 void hf_cw(void *state);              /* LEAF_CW:    listens until a character or a key */
 bool hf_cwui(void *state);            /* LEAF_CWUI:  deals with it; false = closed, the root tunes */
 

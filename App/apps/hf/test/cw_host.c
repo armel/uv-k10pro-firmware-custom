@@ -6,10 +6,10 @@
 #include "../cw_core.h"
 int main(int argc, char **argv)
 {
-    static cw_t c; int16_t s; cw_init(&c); if (argc > 1) c.f = CW_HZ((unsigned)atoi(argv[1]));
-    while (fread(&s, 2, 1, stdin) == 1) {
-        int32_t x = 32768 + 2 * s; if (x < 0) x = 0; if (x > 65535) x = 65535;
-        if (cw_sample(&c, (uint16_t)x)) { char ch = cw_hop(&c); if (ch) putchar(ch); }
+    static cw_t c; int16_t v; cw_init(&c); if (argc > 1) c.m[0].f = CW_HZ((unsigned)atoi(argv[1]));
+    while (fread(&v, 2, 1, stdin) == 1) {
+        int32_t x = 32768 + 2 * v; if (x < 0) x = 0; if (x > 65535) x = 65535;
+        if (cw_sample(&c, (uint16_t)x)) { uint8_t s = cw_hop(&c); if (s) putchar(cw_char(s)); if (c.idle >= CW_STAY) cw_find(&c); }
     }
-    printf("|%u Hz %u wpm\n", c.f * 1000u / 16384u, 3840u / c.dot);
+    printf("|%u Hz %u wpm\n", c.m[0].f * 1000u / 16384u, 3840u / c.dot);
 }

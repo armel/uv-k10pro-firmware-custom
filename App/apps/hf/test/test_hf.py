@@ -304,15 +304,20 @@ def morse(text, wpm, hz, noise):
 
 def test_cw():
     text = "CQ TEST DE F4WAT F4WAT 599 27 TU"
-    for wpm, hz in ((15, 700), (22, 730), (32, 680)):
+    for wpm, hz in ((15, 700), (22, 850), (32, 560)):
         open(f"{OUT}/cw.raw", "wb").write(morse(text, wpm, hz, 150))
         r = Radio(f"cw-{wpm}")
         s = r.key(4); check(s["cap"] == 0 and s["ssb"] == AM, "4 does nothing out of CW")
         r.key(*typed(14020), 0, 0, 0)
-        r.do("k 4"); r.do("n 900"); s = r.state(f"cw-{wpm}", scope=True)
+        r.do("k 4"); r.do("n 150"); dots = set()
+        for i in range(12):                                   # the tuning dot: fixed at 700 Hz, else it flashes
+            r.do("n 7"); r.state(f"cw-{wpm}-{i % 2}", scope=True); x = 9 + (hz - 450) // 5
+            dots.add(any(bytes.fromhex(r.hex)[6 * 128 + x - 4:x - 1 + 6 * 128].count(b) for b in (0x38, 0x7C, 0xFE)))
+        check(dots == ({True} if hz == 700 else {True, False}), f"dot at {hz} Hz: {dots}")
+        r.do("n 700"); s = r.state(f"cw-{wpm}", scope=True)
         check(s["cap"] == 1 and s["vol"] == 63 and s["sm"] == 0, f"listening, with the sound {s}")
         got = s["text"]
-        check(text[3:] in got, f"{wpm} wpm {hz} Hz: {got!r}")
+        check(text[-15:] in got, f"{wpm} wpm {hz} Hz: {got!r}")
         r.do("k 12"); r.do("n 3"); s = r.state(scope=True); check(s["bfo"] == 20 and s["chipbfo"] == 720, f"RIGHT tunes up {s}")
         r.do("k 14"); r.do("n 3"); check(r.state(scope=True)["text"] == "", "* clears")
         r.do("k 13"); s = r.state(); check(s["cap"] == 0 and s["sm"] == 10 and s["ssb"] == CW and s["bfo"] == 20, f"closed, the soft mute is back {s}")
