@@ -40,7 +40,8 @@ SECTIONS {
         .leaf5 { *leaf5.o(.text .text.* .rodata .rodata.*) }   /* CAL: calibration */
         .leaf6 { *leaf6.o(.text .text.* .rodata .rodata.*) }   /* SCOPE: band scope */
         .leaf7 { *leaf7.o(.text .text.* .rodata .rodata.*) }   /* CW: Morse decoder, listening */
-        .leaf8 { *leaf8.o(.text .text.* .rodata .rodata.*) }   /* CWUI: its screen and keys */
+        .leaf8 { *leaf8.o(.text .text.* .rodata .rodata.*) }   /* CWUI: its text and keys */
+        .leaf9 { *leaf9.o(.text .text.* .rodata .rodata.*) }   /* CWDRAW: its screen */
     } > APP
 
     /* The memories (240 B, MEM_BYTES in hf_app.h) while LIST or MEM runs: the end of the window. */

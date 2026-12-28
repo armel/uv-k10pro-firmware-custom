@@ -15,11 +15,11 @@
  *   AM  : AM_CHANNEL_FILTER (0x3102) AMCHFLT = 4-bwIdx -> 1/2/3/4 kHz (0..3),
  *         plus AMPLFLT (bit 8) = AM power-line noise-rejection filter, kept on.
  *   SSB : SSB_MODE (0x0101) AUDIOBW = bwIdx   -> 1.2/2.2/3.0 kHz (0..2).
- *   CW  : SSB_MODE AUDIOBW = 4+bwIdx          -> 0.5/1.0 kHz    (0..1).
+ *   CW  : SSB_MODE AUDIOBW = 4/5/1/2           -> 0.5/1.0/2.2/3.0 kHz (0..3).
  * SSB_MODE keeps DSP_AFCDIS + SBCUTFLT=1 (0x8010) and AVCEN (bit 12) from the A/B toggle. */
-static uint8_t bwN(void){return ssb?(ssb==3?2u:3u):4u;}
+static uint8_t bwN(void){return ssb?(ssb==3?4u:3u):4u;}
 static void apply_bw(void){
- if(ssb)prop(0x0101,(uint16_t)(0x8010u|((uint16_t)avc<<12)|(ssb==3?(uint8_t)(4u+bwIdx):bwIdx))); /* AVCEN (bit 12) from the A/B toggle, on by default since 2.11 */
+ if(ssb)prop(0x0101,(uint16_t)(0x8010u|((uint16_t)avc<<12)|(ssb==3?(0x2154u>>(4u*bwIdx))&15u:bwIdx))); /* AVCEN (bit 12) from the A/B toggle, on by default since 2.11 */
  else   prop(0x3102,(uint16_t)(0x0100u|(uint8_t)(4u-bwIdx)));
 }
 /* Soft mute: 0x3302 max attenuation (0 disables), 0x3303 SNR threshold to
@@ -43,6 +43,7 @@ void hf_dsp(uint8_t key){
  else if(key==APP_KEY_5)gain=0;                            /* 5 : automatic; 2 less attenuation, 8 more (both start from none) */
  else if(key==APP_KEY_2){if(gain!=1u)gain=(uint8_t)(gain?gain-1u:1u);}
  else if(key==APP_KEY_8){if(gain<GAIN_MAX)gain++;}
+ else if(key==APP_KEY_1&&ssb==3){tone=(uint16_t)(CW_LOW+CW_HIGH-tone);setbfo();} /* 1 : CW pitch */
  if(bwIdx>=bwN())bwIdx=(uint8_t)(bwN()-1u);                /* clamp to the current mode's step count */
  apply_bw();apply_sm();apply_gain();
 }
@@ -93,6 +94,7 @@ static void meter(void){
  if(L>38u)L=38u;
  for(uint8_t x=0;x<128u;x++){A->fb[3][x]&=0x01u;A->fb[5][x]=0;}
  A->print_tiny("S",1,26,false,true);
+ A->print_tiny("5      7      9    +20",28,33,false,true);
  for(uint8_t i=0;i<38u;i++){
   uint8_t *p=&A->fb[3][7u+3u*i];
   if(i<L){uint8_t v=(uint8_t)(i>=25u?0xFCu:0xF8u);p[0]|=v;p[1]|=v;} /* taller above S9 */

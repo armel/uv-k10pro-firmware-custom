@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP, OUT = os.path.dirname(HERE), os.path.join(HERE, "out")
 MENU, LEFT, RIGHT, EXIT, STAR, F, PTT, SIDE2, SIDE1, VM, BAND, AB = 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 20
 AM, USB, LSB, CW = range(4)
-LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal", "leaf_scope", "leaf_cw", "leaf_cwui"]
+LEAVES = ["leaf_ui", "leaf_ctl", "leaf_list", "leaf_mem", "leaf_tune", "leaf_cal", "leaf_scope", "leaf_cw", "leaf_cwui", "leaf_cwdraw"]
 fails = checks = 0
 
 
@@ -35,7 +35,7 @@ def build():
         s = fix(open(f"{APP}/{n}").read())
         for i, l in enumerate(LEAVES):      # each entry point: its leaf is the one in the window
             if n == l + ".c":
-                s, k = re.subn(r"(?m)^((?:void|bool) hf_\w+\([^)]*\)\{)", rf"\1host_in_leaf({i});", s)
+                s, k = re.subn(r"(?m)^((?:void|bool|uint8_t) hf_\w+\([^)]*\)\{)", rf"\1host_in_leaf({i});", s)
                 assert k
         open(f"{OUT}/{n}", "w").write(s)
     s = open(f"{APP}/hf_app.c").read()      # the I2C driver is the only part replaced
@@ -53,11 +53,11 @@ def build():
 
 
 class Radio:
-    def __init__(self, tag, keep=False):
+    def __init__(self, tag, keep=False, audio=None):
         self.tag, self.flash = tag, f"{OUT}/{tag}.flash"
         if not keep and os.path.exists(self.flash):
             os.remove(self.flash)
-        self.p = subprocess.Popen([f"{OUT}/host", self.flash], cwd=OUT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.p = subprocess.Popen([f"{OUT}/host", self.flash, *([audio] if audio else [])], cwd=OUT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.read()
 
     def read(self):
@@ -92,7 +92,7 @@ class Radio:
         if not s["err"] and not scope:
             check(s["agc"] == 4 * s["gain"] - 4 if s["gain"] else s["agc"] == -1, f"{self.tag}: gain {s}")
             check(s["tuned"] == s["freq"] and s["vol"] == 63 and s["path"], f"{self.tag}: chip and app disagree {s}")
-            want = s["bfo"] + (700 if s["ssb"] == CW else 0) + (s["freq"] * s["cal"] >> 14)
+            want = s["bfo"] + (s["tone"] if s["ssb"] == CW else 0) + (s["freq"] * s["cal"] >> 14)
             check(s["ssb"] == AM or s["chipbfo"] == want and abs(want) < 16383, f"{self.tag}: BFO {s['chipbfo']}, not {want}")
             check(s["arg1"] >> 6 == [0, 2, 1, 2][s["ssb"]], f"{self.tag}: sideband {s}")
         return s
@@ -325,13 +325,13 @@ def morse(text, wpm, hz, noise):
 def test_cw():
     text = "CQ TEST DE F4WAT F4WAT 599 27 TU"
     for wpm, hz in ((15, 700), (22, 850), (32, 560)):
-        open(f"{OUT}/cw.raw", "wb").write(morse(text, wpm, hz, 150))
-        r = Radio(f"cw-{wpm}")
-        s = r.key(4); check(s["cap"] == 0 and s["ssb"] == AM, "4 does nothing out of CW")
+        open(f"{OUT}/cw-{wpm}.raw", "wb").write(morse(text, wpm, hz, 150))
+        r = Radio(f"cw-{wpm}", audio=f"cw-{wpm}.raw")
+        s = r.key(4); check(s["cap"] == 0 and s["ssb"] == AM, "4 does nothing in AM")
         r.key(*typed(14020), 0, 0, 0)
         r.do("k 4"); r.do("n 150"); dots = set()
         for i in range(12):                                   # the tuning dot: fixed at 700 Hz, else it flashes
-            r.do("n 7"); r.state(f"cw-{wpm}-{i % 2}", scope=True); x = 9 + (hz - 450) // 5
+            r.do("n 7"); r.state(f"cw-{wpm}-{i % 2}", scope=True); x = 9 + (hz - 450) // 7
             dots.add(any(bytes.fromhex(r.hex)[6 * 128 + x - 4:x - 1 + 6 * 128].count(b) for b in (0x38, 0x7C, 0xFE)))
         check(dots == ({True} if hz == 700 else {True, False}), f"dot at {hz} Hz: {dots}")
         r.do("n 700"); s = r.state(f"cw-{wpm}", scope=True)
@@ -344,6 +344,39 @@ def test_cw():
         check(r.key(*typed(14030))["freq"] == 14030, "the main screen runs"); r.end("q")
 
 
+def test_pitch():
+    """1: the CW pitch, 700 or 950 Hz; the CW bandwidths; the decoder in USB and LSB."""
+    r = Radio("pitch"); s = r.key(1); check(s["tone"] == 700, "1 does nothing in AM")
+    r.key(0, 0, 0); s = r.key(1); check(s["ssb"] == CW and s["tone"] == 950 and s["chipbfo"] == 950, f"950 {s}")
+    r.state("pitch-950")
+    seen = []
+    for _ in range(4):
+        s = r.key(BAND); seen.append((s["bw"], s["mode"] & 15)); r.state(f"pitch-bw{s['bw']}")
+    check(sorted(seen) == [(0, 4), (1, 5), (2, 1), (3, 2)], f"the CW filters {seen}")
+    r.end(); r = Radio("pitch", keep=True); s = r.state(); check(s["tone"] == 950 and s["ssb"] == CW and s["mode"] >> 12 & 1, f"kept after EXIT {s}")
+    s = r.key(1); check(s["tone"] == 700 and s["chipbfo"] == 700, f"and back {s}")
+    r.do("k 4"); r.do("n 200"); r.do("k 1"); r.do("n 200"); s = r.state("pitch-dec", scope=True)
+    check(s["tone"] == 950 and s["chipbfo"] == 950 and s["cap"], f"in the decoder {s}")
+    r.do("k 1"); r.do("n 60"); s = r.state(scope=True); check(s["chipbfo"] == 700, f"in the decoder, back {s}"); r.do("k 13")
+    for m in (AM, USB, LSB):
+        s = r.key(0)
+        if m:
+            r.do("k 4"); r.do("n 60"); r.do("k 1"); r.do("n 60"); r.do("k 12"); r.do("n 60"); s = r.state(scope=True)
+            check(s["ssb"] == m and s["cap"] and s["bfo"] == s["chipbfo"] == 20, f"decoder in mode {m} {s}")
+            r.do("k 13"); s = r.state(); check(not s["cap"] and s["ssb"] == m, f"closed {s}")
+    r.end("q")
+
+
+def test_pitch_edges():
+    """1 while the decoder is on a tone at either end of its range."""
+    for hz in (460, 1190):
+        open(f"{OUT}/edge-{hz}.raw", "wb").write(morse("CQ CQ CQ TEST CQ CQ", 20, hz, 100))
+        r = Radio(f"edge-{hz}", audio=f"edge-{hz}.raw"); r.key(0, 0, 0); r.do("k 4")
+        for _ in range(8):
+            r.do("n 60"); s = r.state(scope=True); check(s["cap"], f"tone at {hz} Hz {s}"); r.do("k 1")
+        r.do("n 60"); r.state(f"edge-{hz}", scope=True); r.do("k 13"); r.state(); r.end("q")
+
+
 def case(t):
     global fails, checks
     fails = checks = 0
@@ -354,7 +387,7 @@ def case(t):
 if __name__ == "__main__":
     build()
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
-        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_quiet, test_scope, test_cw)))
+        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_quiet, test_scope, test_cw, test_pitch, test_pitch_edges)))
     for n, c, f in res:
         print(f"{n}: {c} checks, {f} failed")
     sys.exit(any(f for _, _, f in res))

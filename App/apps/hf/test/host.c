@@ -57,7 +57,7 @@ bool host_leaf(uint8_t id)
 {
     if (id == leaf) return true;
     leaf = id; memset(__leaf_win, 0xDE, WIN);
-    if (id >= 9) { char n[40]; snprintf(n, sizeof n, "patch_leaf%u.bin", id - 9); FILE *f = fopen(n, "rb"); if (!f) { printf("LEAF past the end %u\n", id); exit(4); } fread(__leaf_win, 1, WIN, f); fclose(f); }
+    if (id >= 10) { char n[40]; snprintf(n, sizeof n, "patch_leaf%u.bin", id - 10); FILE *f = fopen(n, "rb"); if (!f) { printf("LEAF past the end %u\n", id); exit(4); } fread(__leaf_win, 1, WIN, f); fclose(f); }
     return true;
 }
 void host_in_leaf(unsigned n) { if (n != leaf) { printf("LEAF %u runs, %u is in\n", n, leaf); exit(5); } }
@@ -70,7 +70,7 @@ static void digits(uint32_t f, uint8_t x, uint8_t l) { char t[20]; snprintf(t, s
 static void h_dfreq(const char *s, uint8_t x, uint8_t y, bool st) { (void)st; h_bold(s, x, 0, y); }
 static void h_clear(void) { memset(fb, 0, sizeof fb); memset(bold, 0, sizeof bold); } static void h_sclear(void) { memset(stat, 0, sizeof stat); }
 static void nop(void) {}
-/* The audio on PA4: 16-bit samples at 4 kHz (cw.raw), then silence. */
+/* The audio on PA4: 16-bit samples at 4 kHz (the file given), then silence. */
 static int16_t *au; static size_t n_au; static uint64_t cyc; static bool cap;
 static uint32_t h_cyc(void) { static uint64_t ms; cyc += 40; now += (uint32_t)(cyc / 48000 - ms); ms = cyc / 48000; return (uint32_t)cyc; }
 static uint64_t au0;                            /* the audio starts when the ADC is first opened */
@@ -87,11 +87,12 @@ static bool h_feed(unsigned n)
     if (fpos == 1048) { feeds++; if (memcmp(snap, fb, sizeof fb)) printf("FEED torn\n"); }
     return fpos < 1048;
 }
+extern uint16_t tone;
 static void dump(void)
 {
     printf("STATE {\"ssb\":%u,\"freq\":%u,\"bfo\":%d,\"cal\":%d,\"bw\":%u,\"step\":%u,\"list\":%u,\"ask\":%u,\"entry\":%u,\"help\":%u,\"err\":%u,"
-           "\"tuned\":%u,\"arg1\":%u,\"func\":%u,\"chipbfo\":%d,\"mode\":%u,\"vol\":%u,\"tunes\":%u,\"patches\":%u,\"log\":%u,\"path\":%u,\"blits\":%u,\"feeds\":%u,\"cap\":%u,\"sm\":%u,\"text\":\"%s%s%s%s\",\"gain\":%u,\"agc\":%d,\"now\":%u}\nSCREEN ",
-           ssb, freq, bfo, cal, bwIdx, stepIdx, list, ask, entry, help, err, tuned, arg1, func, (int16_t)props[0x100], props[0x101], props[0x4000], tunes, patches, nlog, path, blits, feeds, cap, props[0x3302], bold[1], bold[2], bold[3], bold[4], gain, agc, now);
+           "\"tuned\":%u,\"arg1\":%u,\"func\":%u,\"chipbfo\":%d,\"mode\":%u,\"vol\":%u,\"tunes\":%u,\"patches\":%u,\"log\":%u,\"path\":%u,\"blits\":%u,\"feeds\":%u,\"cap\":%u,\"sm\":%u,\"tone\":%u,\"text\":\"%s%s%s%s\",\"gain\":%u,\"agc\":%d,\"now\":%u}\nSCREEN ",
+           ssb, freq, bfo, cal, bwIdx, stepIdx, list, ask, entry, help, err, tuned, arg1, func, (int16_t)props[0x100], props[0x101], props[0x4000], tunes, patches, nlog, path, blits, feeds, cap, props[0x3302], tone, bold[1], bold[2], bold[3], bold[4], gain, agc, now);
     for (int x = 0; x < 128; x++) printf("%02x", stat[x]);
     for (int l = 0; l < 7; l++) for (int x = 0; x < 128; x++) printf("%02x", lcd[l][x]);
     printf("\n");
@@ -159,7 +160,7 @@ int main(int argc, char **argv)
     api.blit_full = h_blit; api.blit_status = nop; api.get_key = h_key; api.delay_ms = h_delay; api.ticks_ms = h_ticks; api.display_freq = h_dfreq; api.draw_frequency = digits;
     api.bk_read = h_rd; api.bk_write = h_wr; api.set_af = h_af; api.audio_path = h_path; api.cfg_load = h_load; api.cfg_save = h_save; api.draw_battery = nop;
     api.battery_sample = nop; api.backlight_on = nop; api.backlight_update = nop; api.asset_read = h_asset; api.append_u32 = h_u32; api.uidivmod = h_div;
-    if ((f = fopen("cw.raw", "rb"))) { au = malloc(4000000); n_au = fread(au, 2, 2000000, f); fclose(f); }
+    if (argc > 2 && (f = fopen(argv[2], "rb"))) { au = malloc(4000000); n_au = fread(au, 2, 2000000, f); fclose(f); }
     api.cycles_48mhz = h_cyc; api.af_capture_open = h_open; api.af_capture_close = h_close; api.af_capture_sample = h_smp;
     api.lcd_feed = h_feed; api.viewer_update = nop;
     api.leaf_load = host_leaf; api.rec_log = h_log;

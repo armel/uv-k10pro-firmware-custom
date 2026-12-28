@@ -58,13 +58,13 @@ void hf_cfg(uint8_t save){
   if(o[0]!=0xffu){ssb=(uint8_t)(o[0]&3u);amFreq=(uint16_t)(o[1]|(o[2]<<8));if(o[3]<NSTEP)stepIdx=o[3];
    if(o[4]<4u)bwIdx=o[4];                                  /* hf_dsp(0) clamps to the mode's step count */
    if(o[5]<3u)smIdx=o[5];
-   if(o[6]<2u)avc=o[6];
+   if(o[6]<4u){avc=o[6]&1u;if(o[6]>1u)tone=CW_HIGH;}
    if(o[9]<=GAIN_MAX)gain=o[9];
    cal=(int16_t)(o[7]|(o[8]<<8));
    if(cal==-1||cal<-CAL_MAX||cal>CAL_MAX)cal=0;}           /* -1: erased, saved by an older version */
   if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;               /* default: 9.5 MHz (31 m) */
   freq=amFreq;return;
  }
- c[0]=ssb;c[1]=(uint8_t)amFreq;c[2]=(uint8_t)(amFreq>>8);c[3]=stepIdx;c[4]=bwIdx;c[5]=smIdx;c[6]=avc;c[7]=(uint8_t)cal;c[8]=(uint8_t)(cal>>8);c[9]=gain;
+ c[0]=ssb;c[1]=(uint8_t)amFreq;c[2]=(uint8_t)(amFreq>>8);c[3]=stepIdx;c[4]=bwIdx;c[5]=smIdx;c[6]=(uint8_t)(avc|(tone==CW_HIGH?2u:0u));c[7]=(uint8_t)cal;c[8]=(uint8_t)(cal>>8);c[9]=gain;
  for(uint8_t i=0;i<10u;i++)if(c[i]!=o[i]){A->cfg_save(c,10);break;}
 }

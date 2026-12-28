@@ -42,6 +42,7 @@ uint8_t gain;                         /* RF gain: 0 automatic (leaf_ctl.c) */
 int16_t cal;                          /* crystal correction (leaf_cal.c), 0 = none */
 const uint16_t stepHz[6]={10u,50u,100u,500u,1000u,5000u}; /* SSB/CW tuning steps in Hz (BFO + VFO carry) */
 uint8_t bwIdx=1u;                     /* bandwidth index in the current mode's set (narrow->wide), clamped on mode change */
+uint16_t tone=CW_LOW;                 /* CW pitch, Hz (1) */
 uint8_t smIdx=1u;                     /* soft-mute level: 0 off, 1 (10 dB), 2 (20 dB) */
 uint8_t avc=1u;                       /* SSB/CW AVC (A/B key): 1 on (default since 2.11: louder weak signals; its swell now only follows the rare retunes, see BFO_WIN), 0 off */
 
@@ -160,7 +161,7 @@ void tune(void){
 
 /* Effective BFO sent to the chip = the CW tone offset (CW only) + the fine-tune
  * offset + the calibration at this frequency, all in Hz. Resident: the fine-tuning loop and the UI leaf both call it. */
-void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)+(((int32_t)freq*cal)>>14)));}
+void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?tone:0)+(((int32_t)freq*cal)>>14)));}
 
 /* Bandwidth + soft mute (BAND / blue SIDE3) live in the CTL leaf: hf_dsp() cycles
  * them and writes the Si4732 properties. Their apply is only needed at power-up
@@ -221,7 +222,7 @@ static void retune(uint8_t po){
 static __attribute__((noinline)) void cw_decoder(void){
  uint32_t s[CW_STATE/4u];
  memset(s,0,sizeof s);
- for(;;){A->leaf_load(LEAF_CWUI);if(!hf_cwui(s))return;A->leaf_load(LEAF_CW);hf_cw(s);}
+ for(;;){A->leaf_load(LEAF_CWUI);const uint8_t r=hf_cwui(s);if(!r)return;if(r>1u){A->leaf_load(LEAF_CWDRAW);hf_cwdraw(s);}A->leaf_load(LEAF_CW);hf_cw(s);}
 }
 
 void clampf(int32_t f){
@@ -267,8 +268,8 @@ void app_main(const app_api_t *api){
   if(fresh&&(k==APP_KEY_EXIT||k==APP_KEY_PTT))break;
   if(fresh&&k==APP_KEY_STAR){entry=1;ekhz=0;draw();continue;}          /* '*' : direct kHz entry */
   if(fresh&&k==APP_KEY_F){if(++stepIdx>=NSTEP)stepIdx=0;draw();continue;} /* F : cycle the step */
-  if(fresh&&(k==APP_KEY_K10_BAND||k==APP_KEY_K10_SIDE3||k==APP_KEY_2||k==APP_KEY_5||k==APP_KEY_8)){hf_dsp(k);draw();continue;} /* BAND bandwidth / blue SIDE3 soft mute / 2 5 8 gain (CTL leaf) */
-  if(fresh&&(k==APP_KEY_7||(k==APP_KEY_4&&ssb==3))){      /* 7 : band scope, 4 : CW decoder (in CW) */
+  if(fresh&&(k==APP_KEY_K10_BAND||k==APP_KEY_K10_SIDE3||k==APP_KEY_1||k==APP_KEY_2||k==APP_KEY_5||k==APP_KEY_8)){hf_dsp(k);draw();continue;} /* BAND bandwidth / blue SIDE3 soft mute / 2 5 8 gain (CTL leaf) */
+  if(fresh&&(k==APP_KEY_7||(k==APP_KEY_4&&ssb))){      /* 7 : band scope, 4 : CW decoder (not in AM) */
    if(k==APP_KEY_7){A->leaf_load(LEAF_SCOPE);hf_scope();}else cw_decoder();
    retune(ssb);draw();continue;}
   if(fresh&&k==APP_KEY_K10_AB){avc^=1u;hf_dsp(0);tune();draw();continue;} /* A/B : SSB/CW AVC on/off (in AM it only sets the preference). SSB_MODE latches at the next tune, hence tune() */

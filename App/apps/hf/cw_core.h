@@ -5,12 +5,12 @@
  * a second go in, characters come out.
  *
  *  1. Five mixers bring five pitches down to 0 Hz, with two one-pole filters each,
- *     faster for faster Morse. Mixer 0 is on the station; the others go through 12
- *     pitches, 450 to 1000 Hz, 40 ms each.
+ *     faster for faster Morse. Mixer 0 is on the station; the others go through 16
+ *     pitches, 450 to 1200 Hz, 40 ms each.
  *  2. Every 5 ms the level of the station is compared with the noise, the level of the
  *     others: the receiver's AVC moves both, so it does not matter.
  *  3. The station's pitch is followed: the filtered tone turns when it is off. After a
- *     second without a mark, the strongest of the 12 pitches is tried, else 700 Hz.
+ *     second without a mark, the strongest of the 16 pitches is tried, else 700 Hz.
  *  4. Marks and spaces are timed; the length of a dot is learnt from the marks.
  */
 #ifndef CW_CORE_H
@@ -20,7 +20,7 @@
 
 #define CW_HZ(f)  ((uint16_t)((f)*16384ul/1000u))   /* Hz to phase step at 4000 samples/s */
 #define CW_HOP    20u                 /* samples: 5 ms */
-#define CW_BINS   12u                 /* 450 Hz and up, by 50 Hz */
+#define CW_BINS   16u                 /* 450 Hz and up, by 50 Hz */
 #define CW_BIN(i) ((uint16_t)(CW_HZ(450)+(i)*CW_HZ(50)))
 #ifndef CW_ON
 #define CW_ON     42u                 /* mark: over the noise, 1/16 */
@@ -105,10 +105,10 @@ static bool cw_sample(cw_t *c,uint16_t x){
 static uint8_t cw_hop(cw_t *c){
  cw_mix_t *const m=c->m;
  if((++c->scan&7u)==0){                                     /* the four others: read, then to their next pitch */
-  if(c->scan>=24u)c->scan=0;
+  c->scan&=31u;
   for(uint8_t n=0;n<4u;n++){
-   uint8_t b=(uint8_t)(n*3u+(c->scan>>3));                  /* the next one */
-   uint16_t *const l=&c->lev[b%3u?b-1u:b+2u];               /* the one that was on */
+   uint8_t b=(uint8_t)(n*4u+(c->scan>>3));                  /* the next one */
+   uint16_t *const l=&c->lev[b&3u?b-1u:b+3u];               /* the one that was on */
    const uint16_t a=cw_mag(&m[n+1u]);
    *l=(uint16_t)(*l-(*l>>2));
    if(a>*l)*l=a;
@@ -133,7 +133,7 @@ static uint8_t cw_hop(cw_t *c){
  if(now&&c->tone){                                          /* follow the pitch: which way did the tone turn? */
   c->idle=0;
   const int32_t x=i*c->qp-q*c->ip;
-  if(x<0&&m->f<CW_HZ(1000))m->f=(uint16_t)(m->f+CW_AFC);else if(x>0&&m->f>CW_HZ(450))m->f=(uint16_t)(m->f-CW_AFC);
+  if(x<0&&m->f<CW_HZ(1200))m->f=(uint16_t)(m->f+CW_AFC);else if(x>0&&m->f>CW_HZ(450))m->f=(uint16_t)(m->f-CW_AFC);
  }else c->idle++;
  c->ip=i;c->qp=q;
  if(now==c->tone){c->run=(uint16_t)(c->run+c->other+1u);c->other=0;}

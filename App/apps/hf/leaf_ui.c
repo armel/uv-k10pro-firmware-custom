@@ -72,16 +72,14 @@ void hf_draw(void){
  A->print_tiny("MHz",90,17,false,true);
  {uint8_t x=ux[(ssb?3u:0u)+(stepIdx>>1)],w=(uint8_t)((ssb&&stepIdx<4u)?6u:10u); /* step cursor */
   while(w--)A->fb[3][x++]|=0x01u;}
- A->print_tiny("5      7      9    +20",28,33,false,true);   /* S-meter scale; the bar (line 3) and RSSI/SNR (line 5) are hf_meter's, in leaf_ctl */
- {char b[]="BW 0.0k";uint16_t t;                               /* bandwidth chip (BAND) */
-  static const uint8_t v[3]={12u,22u,30u};                    /* SSB voice: 1.2/2.2/3.0 kHz */
-  if(ssb==0)t=(uint16_t)(10u*(bwIdx+1u));                      /* AM: 1.0/2.0/3.0/4.0 */
-  else if(ssb==3)t=bwIdx?10u:5u;                              /* CW: 0.5/1.0 */
-  else t=v[bwIdx];
+ {char b[]="BW 0.0k";                                          /* bandwidth chip (BAND), in 100 Hz: AM, USB, LSB, CW */
+  static const uint8_t v[16]={10u,20u,30u,40u,12u,22u,30u,0,12u,22u,30u,0,5u,10u,22u,30u};
+  const uint8_t t=v[4u*ssb+bwIdx];
   b[3]=(char)('0'+t/10u);b[5]=(char)('0'+t%10u);
   chip(b,3,7,true);}
  {char s[]="SM0";s[2]=(char)(s[2]+smIdx);chip(s,36,3,smIdx!=0);} /* soft mute (blue SIDE3) */
  if(ssb){char s[]="AVC0";s[3]=(char)(s[3]+avc);chip(s,53,4,avc!=0);} /* SSB/CW AVC (A/B); AM's own AVC is separate, always on */
+ if(ssb==3)A->print_tiny(tone==CW_LOW?"700":"950",76,49,false,true); /* CW pitch (1) */
  {char sp[12]="STEP ";uint32_t v=ssb?stepHz[stepIdx]:stepKHz[stepIdx];bool k=!ssb;
   if(v>=1000u){v/=1000u;k=true;}
   char *o=A->append_u32(sp+5,v);if(k)*o++='k';else{*o++='H';*o++='z';}*o=0;

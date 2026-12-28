@@ -32,7 +32,8 @@
 #define LEAF_SCOPE 6u                 /* band scope (2.15) */
 #define GAIN_MAX  10u                 /* gain: 0 automatic, 1 the most to 10 the least */
 #define LEAF_CW   7u                  /* CW decoder: listening (2.19) */
-#define LEAF_CWUI 8u                  /* CW decoder: screen, keys (2.19). The patch data leaves follow: PATCH_FIRST_LEAF_ID in gen_assets.py */
+#define LEAF_CWDRAW 9u                /* CW decoder: screen (2.23) */
+#define LEAF_CWUI 8u                  /* CW decoder: text, keys (2.19). The patch data leaves follow: PATCH_FIRST_LEAF_ID in gen_assets.py */
 
 /* Overlay window base: where leaf_load drops a leaf. The resident patch loader
  * reads the patch data leaves here. Provided by app.ld (= LEAF_WIN_VMA). */
@@ -50,17 +51,17 @@ typedef struct{uint16_t lo,hi,start;char n[9];}band_t;
 #define BAND_HAM 0x8000u
 
 /* CW is USB-based: a BFO offset turns the carrier into an audible tone, with a
- * narrow audio bandwidth. CW_BFO is that tone in Hz (sign may need flipping on
- * air). ssb == 3 selects CW (ssb: 0=AM, 1=USB, 2=LSB, 3=CW). */
-#define CW_BFO 700
+ * narrow audio bandwidth. `tone` is its pitch in Hz: CW_LOW or CW_HIGH (1). ssb == 3 selects CW (ssb: 0=AM, 1=USB, 2=LSB, 3=CW). */
+#define CW_LOW  700u
+#define CW_HIGH 950u                  /* where the CW filters are the loudest (recordings of 2026-12) */
 
 /* SSB/CW fine tuning: the BFO covers +/- BFO_WIN Hz around the VFO before a
- * retune (2.11; was 1 kHz). 14000 (15000 until 2.13) + CW_BFO + the largest
+ * retune (2.11; was 1 kHz). 13800 (15000 until 2.13, 14000 until 2.22) + CW_HIGH + the largest
  * calibration (CAL_MAX at 26.1 MHz: 1593 Hz) stay under the chip's 16383 Hz BFO
  * limit. A retune lands the BFO BFO_LAND Hz on the other side (2.12), so
  * tuning on in the same direction gets 24 kHz before the next retune and
  * turning back gets 4 kHz. */
-#define BFO_WIN  14000
+#define BFO_WIN  13800
 #define BFO_LAND 10000
 
 /* Calibration limit, in the units of cal: 61 ppm. */
@@ -96,6 +97,7 @@ extern uint8_t  gain;                 /* RF gain (GAIN_MAX) */
 extern int16_t  cal;                  /* crystal correction, 1/16384 Hz per kHz tuned (leaf_cal.c); SSB/CW only */
 extern const uint16_t stepHz[6];      /* SSB/CW tuning steps, Hz */
 extern uint8_t  bwIdx;                /* bandwidth index within the current mode's set */
+extern uint16_t tone;                 /* CW: the pitch of a station on the frequency shown, Hz */
 extern uint8_t  smIdx;                /* soft-mute level: 0 off, 1, 2 */
 extern uint8_t  avc;                  /* SSB/CW AVC: 0 off, 1 on (A/B key) */
 extern uint16_t amFreq;               /* last tuned frequency in kHz (UI leaf writes it on direct entry) */
@@ -122,8 +124,9 @@ void hf_band(bool up);                /* LEAF_TUNE: the state goes to the next /
 void hf_cal(bool run);                /* LEAF_CAL:  false = ready the state, the root tunes, then true = the calibration screen */
 void hf_msg(bool patch);              /* LEAF_CAL:  the start-up screen, or the one of the patch load */
 void hf_scope(void);                  /* LEAF_SCOPE: the band scope until closed; the root tunes */
+void hf_cwdraw(void *state);          /* LEAF_CWDRAW: the decoder's screen */
 #define CW_STATE 256u                 /* bytes of the decoder's state (cw_app_t, cw_core.h) */
 void hf_cw(void *state);              /* LEAF_CW:    listens until a character or a key */
-bool hf_cwui(void *state);            /* LEAF_CWUI:  deals with it; false = closed, the root tunes */
+uint8_t hf_cwui(void *state);         /* LEAF_CWUI:  deals with it; 0 = closed, the root tunes; 1 = listen; 2 = draw first */
 
 #endif /* HF_APP_H */

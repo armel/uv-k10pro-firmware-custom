@@ -4,7 +4,7 @@ Overlay app for the UV-K10 Pro: a continuous **AM / USB / LSB / CW receiver on t
 
 - **AM**: whole-kHz tuning, the Si4732 AM receiver as shipped.
 - **USB / LSB**: Si4732 SSB mode, using the Silicon Labs SSB patch loaded into the chip at startup (see [SSB patch](#ssb-patch)). Fine tuning down to 10 Hz.
-- **CW**: SSB mode with a 700 Hz BFO offset and narrow filters, so a zero-beat CW signal is heard as a 700 Hz tone. The app can also decode it (see [CW decoder](#cw-decoder-4)).
+- **CW**: SSB mode with a 700 or 950 Hz BFO offset (`1`) and narrow filters, so a CW signal on the frequency shown is heard at that pitch. The app can also decode it (see [CW decoder](#cw-decoder-4)).
 
 AM and SSB use the Si4732 AM antenna input (AMI). The app forces the BK4829 VHF LNA off (REG_33 bit 0x04) so the BK front end does not inject into that path, and mutes the BK4829 AF output while the Si4732 plays. REG_33 and the BK4829 AF register are restored on exit. The screen saver is disabled while the app runs.
 
@@ -38,7 +38,8 @@ S ||||||||||||.........     S-meter
 | `SIDE1` / `SIDE2` | next band up / down (see [Band jump](#band-jump-side1-side2)) |
 | `VM` | memories, `VM` again for the presets (see [Memories and presets](#memories-and-presets-vm)) |
 | `2` / `5` / `8` | attenuator: less / automatic / more (see [Attenuator](#attenuator-2-5-8)) |
-| `4` | in CW: Morse decoder (see [CW decoder](#cw-decoder-4)) |
+| `1` | in CW: pitch of the stations, 700 or 950 Hz |
+| `4` | in USB, LSB and CW: Morse decoder (see [CW decoder](#cw-decoder-4)) |
 | `7` | band scope (see [Band scope](#band-scope-7)) |
 | `9` | calibrate the frequency (see [Calibration](#calibration-9)) |
 | `*` | direct frequency entry in kHz (type, then `*` to validate, `EXIT` to cancel) |
@@ -57,7 +58,7 @@ S ||||||||||||.........     S-meter
 | 5 | 50 kHz | 1 kHz |
 | 6 | 100 kHz | 5 kHz |
 
-In USB/LSB/CW the fine part of the frequency is the Si4732 BFO; the tuner itself stays on a 1 kHz grid. The BFO covers up to 14 kHz either side of the tuner before whole kHz are carried into it and the chip retunes. The retune places the BFO about 10 kHz on the other side, so after it you can keep tuning about 24 kHz in the same direction, or turn back about 4 kHz, before the next one. The retune itself is muted: you hear a very short gap, then, with AVC on, a brief swell (see [AVC](#avc-ab)).
+In USB/LSB/CW the fine part of the frequency is the Si4732 BFO; the tuner itself stays on a 1 kHz grid. The BFO covers up to 13.8 kHz either side of the tuner before whole kHz are carried into it and the chip retunes. The retune places the BFO about 10 kHz on the other side, so after it you can keep tuning about 24 kHz in the same direction, or turn back about 4 kHz, before the next one. The retune itself is muted: you hear a very short gap, then, with AVC on, a brief swell (see [AVC](#avc-ab)).
 
 ## Band jump (`SIDE1`, `SIDE2`)
 
@@ -127,7 +128,7 @@ The width of the receive filter: how much spectrum around the tuned frequency re
 |------|---------|
 | AM | 1.0 / 2.0 / 3.0 / 4.0 kHz |
 | USB / LSB | 1.2 / 2.2 / 3.0 kHz |
-| CW | 0.5 / 1.0 kHz |
+| CW | 0.5 / 1.0 / 2.2 / 3.0 kHz |
 
 - **Wider** sounds more natural and easier to understand, but lets in more noise and more of the stations next door.
 - **Narrower** cuts noise and adjacent stations, but the audio gets duller and muffled.
@@ -163,16 +164,17 @@ The patch is Silicon Labs proprietary firmware, redistributed by the community t
 
 ## CW decoder (`4`)
 
-In CW, `4` opens a Morse decoder. The sound stays on. The screen shows the frequency, the pitch of the tone the decoder listens to (`TONE`), the speed in words per minute, the last four rows of text and a tuning scale.
+In USB, LSB and CW, `4` opens a Morse decoder. The sound stays on. The screen shows the frequency, the pitch of the tone the decoder listens to (`TONE`), the speed in words per minute, the last four rows of text and a tuning scale.
 
-- **Tuning scale**: the post is 700 Hz, the dot is the tone heard, on the left when it is lower, on the right when it is higher (5 Hz a pixel). It flashes, and is fixed within 15 Hz of 700 Hz. No dot: nothing heard for a second.
+- **Tuning scale**: the post is the CW pitch, 700 or 950 Hz (`1`), the dot is the tone heard, on the left when it is lower, on the right when it is higher (7 Hz a pixel). It flashes, and is fixed within 15 Hz of the post. No dot: nothing heard for a second.
 
-- `LEFT` / `RIGHT` tune by 20 Hz (hold to repeat), without stopping the decoder. The decoder looks for a tone between 450 and 1000 Hz and follows it, so 700 Hz is not required to decode, but it leaves the most room on both sides. After 4.5 s without a mark it looks for another tone.
+- `LEFT` / `RIGHT` tune by 20 Hz (hold to repeat), without stopping the decoder. The decoder looks for a tone between 450 and 1200 Hz and follows it: being on the post is not required to decode. After 4.5 s without a mark it looks for another tone.
+- `1` moves the post from 700 to 950 Hz and back. In CW the station moves with it.
 - `*` clears the text, `EXIT` closes.
 
 The speed is learnt from what is received, so the first characters may be wrong. `_` is a character that was not recognised. It decodes what is clearly heard: a signal weaker than the noise is not readable, and noise alone gives a few stray letters. The soft mute is off while the decoder is open.
 
-How it works: the Si4732's audio also reaches the processor's PA4 pin. The level of the tone is compared with the noise, read on 12 other pitches in turn, which makes it independent of the AVC. The filters get faster as the Morse does. `cw_core.h` has no hardware in it: `test/cw_host.c` runs it on a recording.
+How it works: the Si4732's audio also reaches the processor's PA4 pin. The level of the tone is compared with the noise, read on 16 other pitches in turn, which makes it independent of the AVC. The filters get faster as the Morse does. `cw_core.h` has no hardware in it: `test/cw_host.c` runs it on a recording.
 
 While the receiver plays, every screen is sent a byte at a time (the resident `lcd_feed`): a whole screen sent at once, an 11 ms burst, was heard as a tick at each refresh of the meter and at each digit typed (2.21, 2.22). Only the start-up, calibration and band scope screens are still sent at once.
 
@@ -190,7 +192,7 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 ./compile-app.sh hf
 ```
 
-Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus nine code leaves swapped into a shared overlay window:
+Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C driver, tuning, patch loader, key loop) plus ten code leaves swapped into a shared overlay window:
 
 - `leaf_ui.c` (id 0): the screen, drawn on each key press;
 - `leaf_ctl.c` (id 1): bandwidth / soft mute / AVC, gain, direct entry and the S-meter. It is the leaf that stays loaded while the receiver idles, so the 300 ms S-meter refresh reloads nothing;
@@ -199,11 +201,11 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 - `leaf_tune.c` (id 4): the tuning step, the band jump and the config;
 - `leaf_cal.c` (id 5): the calibration;
 - `leaf_scope.c` (id 6): the band scope;
-- `leaf_cw.c` (id 7) and `leaf_cwui.c` (id 8): the CW decoder, listening, then its screen and keys. They take turns in the window, their state is on the stack.
+- `leaf_cw.c` (id 7) , `leaf_cwui.c` (id 8) and `leaf_cwdraw.c` (id 9): the CW decoder, listening, its text and keys, its screen. They take turns in the window, their state is on the stack.
 
-The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 9 to 13) that the root streams through the same window.
+The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 10 to 14) that the root streams through the same window.
 
-Current footprint (2.22): HF.app 17342 B plus 3840 B of assets, and 8 KB of log. Root 2872 / 2896 B and UI leaf 1181 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.23): HF.app 17626 B plus 3837 B of assets, and 8 KB of log. Root 2896 / 2896 B, CTL leaf 1195 / 1200 B and UI leaf 1186 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 
