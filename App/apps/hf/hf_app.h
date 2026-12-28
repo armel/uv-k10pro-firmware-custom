@@ -111,7 +111,9 @@ void      setbfo(void);               /* SSB/CW BFO = fine offset + CW tone + ca
 void hf_draw(void);                   /* LEAF_UI:   full screen but the S-meter (help / entry / AM / USB / LSB / CW); blits only in help and entry */
 void hf_dsp(uint8_t key);             /* LEAF_CTL:  cycle (BAND/SIDE3) or just apply (0) bandwidth + soft mute + AVC */
 void hf_entry(uint8_t k);             /* LEAF_CTL:  one fresh keypress of direct kHz entry (no drawing) */
-void hf_meter(void);                  /* LEAF_CTL:  S-meter (AM_RSQ_STATUS) on lines 3+5 + blit; no-op in entry and help */
+extern bool feeding;                  /* the screen is going out a byte at a time (hf_idle) */
+void hf_idle(void);                   /* LEAF_CTL:  the key loop's 30 ms, with the screen's bytes */
+void hf_meter(bool all);                /* LEAF_CTL:  S-meter (AM_RSQ_STATUS) on lines 3+5 + blit; no-op in entry and help */
 void hf_cfg(uint8_t save);            /* LEAF_TUNE: 0 = load the 10 config bytes into the state, 1 = save them if changed */
 void hf_show(void);                   /* LEAF_LIST: the screen of the memories or presets */
 bool hf_list(uint8_t k);              /* LEAF_MEM:  one key of them; true = tune to the new state */

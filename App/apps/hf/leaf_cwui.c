@@ -25,13 +25,14 @@ static bool add(cw_app_t *w){
   if(w->word==1u&&(l=='E'||l=='T'||l=='I')){r[--w->col]=0;w->word=0;return true;} /* noise: nobody sends these alone */
  }
  if(w->col>=CW_COLS){
-  for(uint8_t i=0;i<LAST;i++)w->t[i]=w->t[i+LINE];
-  for(uint8_t i=0;i<LINE;i++)r[i]=0;
+  for(uint8_t i=0;i<sizeof w->t;i++)w->t[i]=i<LAST?w->t[i+LINE]:0;
   w->col=0;
  }
  r[w->col++]=ch;w->word=(uint8_t)(ch==' '?0u:w->word+1u);
  return true;
 }
+
+static const uint8_t DOT[7]={0x38,0x7c,0xfe,0xfe,0xfe,0x7c,0x38};
 
 /* False: the decoder closes. */
 bool hf_cwui(void *state){
@@ -56,6 +57,7 @@ bool hf_cwui(void *state){
   bfo=to;setbfo();
  }
  else if(k!=APP_KEY_WAKE)return true;
+ w->dirty=w->out;if(w->out)return true;                    /* not while the last screen is going out */
  char l[24],*o;
  A->display_clear();A->status_clear();A->draw_battery();
  A->print_tiny("HF",2,1,true,true);
@@ -75,8 +77,8 @@ bool hf_cwui(void *state){
  p[SCALE_X(700u)]=0xffu;
  w->blink=!w->blink;
  if(w->c.idle<200u&&((hz>=685u&&hz<=715u)||w->blink))
-  for(uint8_t x=0;x<7u;x++)p[SCALE_X(hz)-3u+x]|=(x==0||x==6u)?0x38u:(x==1u||x==5u)?0x7cu:0xfeu;
+  for(uint8_t x=0;x<7u;x++)p[SCALE_X(hz)-3u+x]|=DOT[x];
  A->print_tiny("< > tune  * clear  EXIT",2,49,false,true);
- A->blit_status();A->blit_full();
+ A->viewer_update();w->out=A->lcd_feed(0);
  return true;
 }

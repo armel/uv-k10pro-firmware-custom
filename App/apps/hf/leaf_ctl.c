@@ -74,7 +74,20 @@ static void decs(char *p,uint32_t n,unsigned d){do{p[--d]=(char)('0'+n%10u);n/=1
  * to antenna level (S9 = 34 dBuV). The chip reading saturates at 99 dBuV, so
  * the meter tops out near S9+16. */
 #define HF_RSSI_OFS 49u
-void hf_meter(void){
+/* A whole-screen blit is an 11 ms burst on the LCD bus, heard as a tick: the meter's
+ * refresh goes out one byte every 125 us instead, 131 ms in all (2.21). */
+void hf_idle(void){
+ if(!feeding){A->delay_ms(30u);return;}
+ uint32_t t=A->cycles_48mhz();
+ for(uint8_t n=240u;n;n--){
+  while((int32_t)(A->cycles_48mhz()-t)<0);
+  t+=6000u;
+  if(feeding){feeding=A->lcd_feed(1);if(!feeding)A->viewer_update();}
+ }
+}
+
+/* all: a whole new screen, sent at once. Else only the meter has changed. */
+void hf_meter(bool all){
  if(entry|help)return;                                     /* the entry and help screens have no meter (and are already blitted) */
  uint8_t q[]={0x43,0x00},r[6]={0};cmd(q,2,r,6);
  uint8_t rs=(uint8_t)(r[4]>HF_RSSI_OFS?r[4]-HF_RSSI_OFS:0u),L=(uint8_t)(rs<34u?(rs*3u)>>2:25u+(uint8_t)(((rs-34u)*3u)/10u));
@@ -91,5 +104,5 @@ void hf_meter(void){
  if(err){char e[]="ERR 0";e[4]=(char)('0'+err);A->print_tiny(e,106,41,false,true);}
  else if(gain){char g[]="ATT 00";decs(g+4,4u*(gain-1u),2);A->print_tiny(g,102,41,false,true);}
  else A->print_tiny("AGC",114,41,false,true);
- A->blit_status();A->blit_full();
+ if(all){A->blit_status();A->blit_full();}else feeding=A->lcd_feed(0);
 }

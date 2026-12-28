@@ -53,7 +53,7 @@ typedef struct{
  cw_t c;
  char t[CW_ROWS*(CW_COLS+1u)];
  uint8_t col,word,prev,wait,key,ch;      /* ch: from cw_hop() */
- bool on,blink;
+ bool on,blink,out,dirty;             /* out: the screen is going out; dirty: draw it again after */
 }cw_app_t;
 
 /* c: all zeros. */

@@ -265,6 +265,22 @@ def test_gain():
     r.end("q")
 
 
+def test_quiet():
+    """A whole-screen blit is heard as a tick: none while listening."""
+    r = Radio("quiet")
+    for mode in range(4):
+        a = r.state(); r.do("n 200"); b = r.state()
+        check(b["blits"] == a["blits"] and b["feeds"] - a["feeds"] >= 10, f"mode {mode}: the meter {a} {b}")
+        for k in (12, 10, 13, 12, 12):                  # keys at any moment of a screen going out
+            r.do(f"k {k}"); r.do("n 3")
+        r.key(0)
+    while r.state()["ssb"] != CW:
+        r.key(0)
+    r.do("k 4"); r.do("n 20"); a = r.state(scope=True); r.do("n 200"); b = r.state(scope=True)
+    check(b["blits"] == a["blits"] and b["feeds"] > a["feeds"], f"the CW decoder {a} {b}")
+    r.do("k 13"); r.state(); r.end("q")
+
+
 def test_scope():
     r = Radio("scope")
     r.do("k 7"); r.do("n 70"); s = r.state("scope", scope=True)
@@ -334,7 +350,7 @@ def case(t):
 if __name__ == "__main__":
     build()
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
-        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_scope, test_cw)))
+        res = list(pool.map(case, (test_memories, test_presets, test_bands, test_calibration, test_tuning, test_gain, test_quiet, test_scope, test_cw)))
     for n, c, f in res:
         print(f"{n}: {c} checks, {f} failed")
     sys.exit(any(f for _, _, f in res))

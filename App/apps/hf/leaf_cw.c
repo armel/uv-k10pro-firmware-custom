@@ -24,9 +24,11 @@ void hf_cw(void *state){
    uint16_t x=0;
    for(uint8_t j=0;j<8u;j++)x=(uint16_t)(x+A->af_capture_sample());
    hop=cw_sample(&w->c,(uint16_t)(x<<1));next+=PERIOD;
+   if(w->out)w->out=A->lcd_feed(2);                       /* the screen between the samples: a blit at once is heard as a tick */
   }while(!hop);
   w->ch=cw_hop(&w->c);
   if(w->ch)return;
+  if(w->dirty&&!w->out){w->key=APP_KEY_WAKE;return;}
   if(++n<8u)continue;                                      /* the keys, every 40 ms */
   n=0;A->backlight_update();
   const uint8_t k=A->get_key();

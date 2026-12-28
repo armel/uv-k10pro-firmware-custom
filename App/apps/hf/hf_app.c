@@ -48,6 +48,7 @@ uint8_t avc=1u;                       /* SSB/CW AVC (A/B key): 1 on (default sin
 /* ---- shared state ---- */
 uint16_t amFreq=9500;                 /* last tuned frequency in kHz (restored at launch); the UI leaf writes it on direct entry */
 /* ---- root-only state ---- */
+bool feeding;
 static uint16_t r33save;              /* BK4829 REG_33 saved on entry (VHF/UHF LNA state) */
 
 __attribute__((noinline))uint64_t __aeabi_uidivmod(uint32_t n,uint32_t d){return A->uidivmod(n,d);}
@@ -172,7 +173,7 @@ void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?CW_BFO:0)+(((int32_t)freq
  * leaf adds the meter and blits. CTL stays resident afterwards, so the key
  * handlers (hf_dsp / hf_entry) and the periodic meter refresh call it without
  * a reload. */
-static void draw(void){if(list){A->leaf_load(LEAF_LIST);hf_show();return;}A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter();}
+static void draw(void){feeding=false;if(list){A->leaf_load(LEAF_LIST);hf_show();return;}A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter(true);}
 
 static void power_up(void){
  GB(0x18)=SCL|SDA;sda_out(true);A->delay_ms(10);       /* bus idle high */
@@ -242,7 +243,7 @@ void app_main(const app_api_t *api){
  uint8_t prev=A->get_key();uint32_t rep=A->ticks_ms()+300,last=A->ticks_ms();
  for(;;){
   A->leaf_load(LEAF_CTL);                                /* CTL leaf resident by default (no-op when it already is); UI swaps in to draw */
-  A->delay_ms(30u);uint32_t now=A->ticks_ms();uint8_t k=A->get_key();
+  hf_idle();uint32_t now=A->ticks_ms();uint8_t k=A->get_key();
   if(k==APP_KEY_SAVER){prev=APP_KEY_INVALID;A->backlight_update();continue;}
   if(k==APP_KEY_WAKE){prev=APP_KEY_INVALID;draw();continue;}
   bool fresh=k!=prev;prev=k;
@@ -292,7 +293,7 @@ void app_main(const app_api_t *api){
    A->leaf_load(LEAF_TUNE);hf_step(k==KEY_RIGHT?1:-1);
    draw();
   }
-  if(err==0&&now-last>=300){last=now;hf_meter();}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. */
+  if(err==0&&now-last>=300){last=now;hf_meter(false);}        /* periodic S-meter refresh only (CTL leaf, resident here): reads AM_RSQ_STATUS, redraws the meter rows. */
   A->backlight_update();
  }
  static const uint8_t down[]={0x11};uint8_t r;

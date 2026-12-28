@@ -75,12 +75,22 @@ static int16_t *au; static size_t n_au; static uint64_t cyc; static bool cap;
 static uint32_t h_cyc(void) { static uint64_t ms; cyc += 40; now += (uint32_t)(cyc / 48000 - ms); ms = cyc / 48000; return (uint32_t)cyc; }
 static void h_open(void) { cap = true; } static void h_close(void) { cap = false; }
 static uint16_t h_smp(void) { if (!cap) printf("ADC not open\n"); cyc += 260; size_t i = cyc / 12000; return (uint16_t)(2048 + (i < n_au ? au[i] / 8 : (int)(i % 3) - 1)); }
-static void h_blit(void) { memcpy(lcd, fb, sizeof fb); }
+static unsigned blits, feeds, fpos = 1048;      /* whole-screen bursts, whole screens sent byte by byte */
+static void h_blit(void) { memcpy(lcd, fb, sizeof fb); blits++; fpos = 9999; }
+static bool h_feed(unsigned n)
+{
+    static uint8_t snap[1024];
+    if (!n) { fpos = 0; memcpy(snap, fb, sizeof fb); return true; }
+    if (fpos == 9999) printf("FEED after a blit\n");
+    for (; n && fpos < 1048; n--, fpos++) { unsigned p = fpos / 131, c = fpos % 131; if (p && c > 2) lcd[p - 1][c - 3] = fb[p - 1][c - 3]; }
+    if (fpos == 1048) { feeds++; if (memcmp(snap, fb, sizeof fb)) printf("FEED torn\n"); }
+    return fpos < 1048;
+}
 static void dump(void)
 {
     printf("STATE {\"ssb\":%u,\"freq\":%u,\"bfo\":%d,\"cal\":%d,\"bw\":%u,\"step\":%u,\"list\":%u,\"ask\":%u,\"entry\":%u,\"help\":%u,\"err\":%u,"
-           "\"tuned\":%u,\"arg1\":%u,\"func\":%u,\"chipbfo\":%d,\"mode\":%u,\"vol\":%u,\"tunes\":%u,\"patches\":%u,\"log\":%u,\"path\":%u,\"cap\":%u,\"sm\":%u,\"text\":\"%s%s%s%s\",\"gain\":%u,\"agc\":%d,\"now\":%u}\nSCREEN ",
-           ssb, freq, bfo, cal, bwIdx, stepIdx, list, ask, entry, help, err, tuned, arg1, func, (int16_t)props[0x100], props[0x101], props[0x4000], tunes, patches, nlog, path, cap, props[0x3302], bold[1], bold[2], bold[3], bold[4], gain, agc, now);
+           "\"tuned\":%u,\"arg1\":%u,\"func\":%u,\"chipbfo\":%d,\"mode\":%u,\"vol\":%u,\"tunes\":%u,\"patches\":%u,\"log\":%u,\"path\":%u,\"blits\":%u,\"feeds\":%u,\"cap\":%u,\"sm\":%u,\"text\":\"%s%s%s%s\",\"gain\":%u,\"agc\":%d,\"now\":%u}\nSCREEN ",
+           ssb, freq, bfo, cal, bwIdx, stepIdx, list, ask, entry, help, err, tuned, arg1, func, (int16_t)props[0x100], props[0x101], props[0x4000], tunes, patches, nlog, path, blits, feeds, cap, props[0x3302], bold[1], bold[2], bold[3], bold[4], gain, agc, now);
     for (int x = 0; x < 128; x++) printf("%02x", stat[x]);
     for (int l = 0; l < 7; l++) for (int x = 0; x < 128; x++) printf("%02x", lcd[l][x]);
     printf("\n");
@@ -150,6 +160,7 @@ int main(int argc, char **argv)
     api.battery_sample = nop; api.backlight_on = nop; api.backlight_update = nop; api.asset_read = h_asset; api.append_u32 = h_u32; api.uidivmod = h_div;
     if ((f = fopen("cw.raw", "rb"))) { au = malloc(4000000); n_au = fread(au, 2, 2000000, f); fclose(f); }
     api.cycles_48mhz = h_cyc; api.af_capture_open = h_open; api.af_capture_close = h_close; api.af_capture_sample = h_smp;
+    api.lcd_feed = h_feed; api.viewer_update = nop;
     api.leaf_load = host_leaf; api.rec_log = h_log;
     app_main(&api); finish(); return 0;
 }
