@@ -92,7 +92,7 @@ class Radio:
         if not s["err"] and not scope:
             check(s["agc"] == 4 * s["gain"] - 4 if s["gain"] else s["agc"] == -1, f"{self.tag}: gain {s}")
             check(s["tuned"] == s["freq"] and s["vol"] == 63 and s["path"], f"{self.tag}: chip and app disagree {s}")
-            want = s["bfo"] + (s["tone"] if s["ssb"] == CW else 0) + (s["freq"] * s["cal"] >> 14)
+            want = -s["bfo"] + (s["tone"] if s["ssb"] == CW else 0) + (s["freq"] * s["cal"] >> 14)
             check(s["ssb"] == AM or s["chipbfo"] == want and abs(want) < 16383, f"{self.tag}: BFO {s['chipbfo']}, not {want}")
             check(s["arg1"] >> 6 == [0, 2, 1, 2][s["ssb"]], f"{self.tag}: sideband {s}")
         return s
@@ -338,7 +338,7 @@ def test_cw():
         check(s["cap"] == 1 and s["vol"] == 63 and s["sm"] == 0, f"listening, with the sound {s}")
         got = s["text"]
         check(text[-15:] in got, f"{wpm} wpm {hz} Hz: {got!r}")
-        r.do("k 12"); r.do("n 3"); s = r.state(scope=True); check(s["bfo"] == 20 and s["chipbfo"] == 720, f"RIGHT tunes up {s}")
+        r.do("k 12"); r.do("n 3"); s = r.state(scope=True); check(s["bfo"] == 20 and s["chipbfo"] == 680, f"RIGHT tunes up {s}")
         r.do("k 14"); r.do("n 3"); check(r.state(scope=True)["text"] == "", "* clears")
         r.do("k 13"); s = r.state(); check(s["cap"] == 0 and s["sm"] == 10 and s["ssb"] == CW and s["bfo"] == 20, f"closed, the soft mute is back {s}")
         check(r.key(*typed(14030))["freq"] == 14030, "the main screen runs"); r.end("q")
@@ -362,7 +362,7 @@ def test_pitch():
         s = r.key(0)
         if m:
             r.do("k 4"); r.do("n 60"); r.do("k 1"); r.do("n 60"); r.do("k 12"); r.do("n 60"); s = r.state(scope=True)
-            check(s["ssb"] == m and s["cap"] and s["bfo"] == s["chipbfo"] == 20, f"decoder in mode {m} {s}")
+            check(s["ssb"] == m and s["cap"] and s["bfo"] == -s["chipbfo"] == 20, f"decoder in mode {m} {s}")
             r.do("k 13"); s = r.state(); check(not s["cap"] and s["ssb"] == m, f"closed {s}")
     r.end("q")
 

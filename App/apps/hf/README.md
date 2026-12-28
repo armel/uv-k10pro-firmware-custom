@@ -168,7 +168,7 @@ In USB, LSB and CW, `4` opens a Morse decoder. The sound stays on. The screen sh
 
 - **Tuning scale**: the post is the CW pitch, 700 or 950 Hz (`1`), the dot is the tone heard, on the left when it is lower, on the right when it is higher (7 Hz a pixel). It flashes, and is fixed within 15 Hz of the post. No dot: nothing heard for a second.
 
-- `LEFT` / `RIGHT` tune by 20 Hz (hold to repeat), without stopping the decoder. The decoder looks for a tone between 450 and 1200 Hz and follows it: being on the post is not required to decode. After 4.5 s without a mark it looks for another tone.
+- `LEFT` / `RIGHT` tune down / up by 20 Hz (hold to repeat), without stopping the decoder. In USB and CW, tuning up lowers the tone: the dot goes left. In LSB it goes right. The decoder looks for a tone between 450 and 1200 Hz and follows it: being on the post is not required to decode. After 4.5 s without a mark it looks for another tone.
 - `1` moves the post from 700 to 950 Hz and back. In CW the station moves with it.
 - `*` clears the text, `EXIT` closes.
 
@@ -205,7 +205,7 @@ Output `HF.app` in `build/Apps/`. It is a **paged** app: a resident root (I2C dr
 
 The band table (25 entries, 350 B), the presets (26 entries, 520 B), the hints (160 B) and the help text (3 pages of 6 lines, 576 B) sit at the start of the asset area. The SSB patch follows them, then continues in five raw data leaves (ids 10 to 14) that the root streams through the same window.
 
-Current footprint (2.23): HF.app 17626 B plus 3837 B of assets, and 8 KB of log. Root 2896 / 2896 B, CTL leaf 1195 / 1200 B and UI leaf 1186 / 1200 B are full: the next feature must first move code out of them.
+Current footprint (2.24): HF.app 17626 B plus 3837 B of assets, and 8 KB of log. Root 2896 / 2896 B, CTL leaf 1195 / 1200 B and UI leaf 1186 / 1200 B are full: the next feature must first move code out of them.
 
 ## Test
 

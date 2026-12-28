@@ -161,7 +161,8 @@ void tune(void){
 
 /* Effective BFO sent to the chip = the CW tone offset (CW only) + the fine-tune
  * offset + the calibration at this frequency, all in Hz. Resident: the fine-tuning loop and the UI leaf both call it. */
-void setbfo(void){prop(0x0100,(uint16_t)(bfo+((ssb==3)?tone:0)+(((int32_t)freq*cal)>>14)));}
+/* A higher BFO property lowers the frequency received (heard on air, 2.24): bfo is subtracted. */
+void setbfo(void){prop(0x0100,(uint16_t)(((ssb==3)?tone:0)-bfo+(((int32_t)freq*cal)>>14)));}
 
 /* Bandwidth + soft mute (BAND / blue SIDE3) live in the CTL leaf: hf_dsp() cycles
  * them and writes the Si4732 properties. Their apply is only needed at power-up
