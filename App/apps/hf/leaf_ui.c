@@ -24,7 +24,7 @@
 #define SMALL_X 70u
 /* x of the digit the step changes: AM {1,5 | 10,25 | 50,100 kHz} then SSB/CW
  * {10,50 | 100,500 Hz | 1,5 kHz}, indexed by (ssb?3:0)+stepIdx/2. */
-static const uint8_t ux[6]={59u,46u,33u,77u,70u,59u};
+static const uint8_t ux[6]={59u,46u,33u,78u,71u,59u};
 static const char md[4][4]={"AM","USB","LSB","CW"};
 
 /* inverted chip when on, plain text when off, on line 6 */
