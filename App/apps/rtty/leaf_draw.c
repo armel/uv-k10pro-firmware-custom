@@ -10,13 +10,13 @@
 void dr_draw(void){
  char l[34],*o=l;
  A->display_clear();A->status_clear();A->draw_battery();
- A->print_inverse("RTTY " APP_VERSION,3,0,true,true,35);
+ A->print_inverse("HF RTTY " APP_VERSION,3,0,true,true,47);
  if(help){
   for(uint8_t i=0;i<HELP_LINES;i++){A->asset_read((uint16_t)(HELP+((help-1u)*HELP_LINES+i)*32u),l,32);A->print_tiny(l,0,(uint8_t)(i*8u+1u),false,true);}
   A->print_tiny("MENU next  EXIT back",0,49,false,true);
   return;
  }
- if(pre){preset_t p;A->asset_read((uint16_t)(PRESETS+(pre-1u)*PRESET_LEN),&p,PRESET_LEN);A->print_tiny(p.name,40,1,true,true);}
+ if(pre){preset_t p;A->asset_read((uint16_t)(PRESETS+(pre-1u)*PRESET_LEN),&p,PRESET_LEN);A->print_tiny(p.name,52,1,true,true);}
  if(entry){if(ekhz)o=A->append_u32(o,ekhz);*o++='_';*o++=' ';*o++='k';*o++='H';*o++='z';*o++=' ';*o++='*';*o=0;}
  else{
   uint32_t f=(uint32_t)freq*100u-2000u+(uint16_t)(bfo+20000)/10u;  /* 10 Hz */
@@ -37,7 +37,7 @@ bool dr_power(bool patched){
  uint8_t r[8];
  if(!patched){
   A->display_clear();
-  A->print_bold("RTTY " APP_VERSION,0,127,2);A->print_tiny("LOADING THE SSB PATCH ...",14,33,false,true);
+  A->print_bold("HF RTTY " APP_VERSION,0,127,2);A->print_tiny("LOADING THE SSB PATCH ...",14,33,false,true);
   A->blit_full();
   if(!cmd(up,3,r,0))return false;                          /* patch, crystal, AM family; analog audio */
   A->delay_ms(500);                                        /* 32.768 kHz crystal settling */

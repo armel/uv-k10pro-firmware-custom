@@ -1,4 +1,4 @@
-# RTTY (rtty)
+# HF RTTY (rtty)
 
 Overlay app for the UV-K10 Pro: receives and decodes **radioteletype** (Baudot / ITA2) with the Si4732, 150 - 26100 kHz. Receive only.
 
@@ -15,7 +15,7 @@ The frequency shown is the middle of the two tones. It does not have to be exact
 ## Screen
 
 ```
-[RTTY 0.1] DWD 10100.8        battery
+[HF RTTY 0.2] DWD 10100.8     battery
 10100.80  50/450  S100         RX N    frequency, baud/shift, tuning step, state
 (five lines of 32 characters)
 .:|:....|.:|:..                        500 to 1500 Hz of audio, two posts
