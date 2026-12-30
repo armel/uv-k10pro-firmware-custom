@@ -181,8 +181,8 @@ The current app collection includes:
 - digital and signal apps: ACARS RX, AIS RX, ATIS RX, DSC RX, APRS (RX, TX,
   messages, station editor and DIGI in one paged app), CW Decode, CW Keyer,
   CW Mem, CW Mem Edit, SSTV, POCSAG RX, Sonde (M10, M20, MRZ and RS41 in one
-  paged app), Sonde M10, Sonde M20, Sonde MRZ, Sonde RS41, GeoNav, EPIRB 406 and
-  Scan 406,
+  paged app), Sonde M10, Sonde M20, Sonde MRZ, Sonde RS41, GeoNav, KISS BT,
+  EPIRB 406 and Scan 406,
 - tools and diagnostics: AirCopy, ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
   (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, RF Log (the RX/TX
   log, below), System Info, Flash Map and Debug,
@@ -192,6 +192,9 @@ The current app collection includes:
 
 CW Trainer, CW USB and KISS TNC are in the sources too, but they are left out of
 this collection for now: they do not work fully on the UV-K10 Pro yet.
+
+KISS BT is the KISS TNC over the Bluetooth of the UV-K10 Pro: APRS only for now,
+with APRS Vector (`App/apps/kissbt/README.md`).
 
 The APRS app gathers the former APRS RX, APRS TX, APRS Edit and APRS DIGI apps
 in one paged app (`App/apps/aprs/README.md`). Its RX screen receives AX.25 UI
