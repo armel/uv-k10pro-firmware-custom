@@ -180,7 +180,7 @@ The current app collection includes:
   Finder, Spectrum, Spectrum3D and ToneCall,
 - digital and signal apps: ACARS RX, AIS RX, ATIS RX, DSC RX, APRS (RX, TX,
   messages, station editor and DIGI in one paged app), CW Decode, CW Keyer,
-  CW Mem, CW Mem Edit, SSTV, POCSAG RX, Sonde (M10, M20, MRZ and RS41 in one
+  CW Mem, CW Mem Edit, HF RTTY, SSTV, POCSAG RX, Sonde (M10, M20, MRZ and RS41 in one
   paged app), Sonde M10, Sonde M20, Sonde MRZ, Sonde RS41, GeoNav, EPIRB 406 and
   Scan 406,
 - tools and diagnostics: AirCopy, ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
