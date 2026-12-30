@@ -15,6 +15,9 @@ Needs the overlay API level 3 serial ports (`APP_CAP_SERIAL`, see
 | Transmission on the radio | APRSdroid beacon heard directly by an iGate 32 km away and shown on aprs.fi (2026-10-19, UV-K1) |
 | USB link at key-up | Holds with a ferrite at the radio end and the antenna away from the cable; drops otherwise, even at low power (see Known limits) |
 
+On the UV-K10 Pro, the same source also builds **KISS BT**, the TNC over
+Bluetooth: see `../kissbt/README.md`.
+
 ## What you need
 
 - **A USB OTG adapter between the radio and the phone**: the phone is the
