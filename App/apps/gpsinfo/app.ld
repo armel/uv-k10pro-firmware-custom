@@ -2,7 +2,7 @@
  * leaf window at the end of the 4 KiB overlay, one page's drawing at a time. */
 APP_VMA       = DEFINED(APP_VMA) ? APP_VMA : 0x20000280;
 APP_LENGTH    = 0x1000;
-LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0x460;
+LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0x440;
 LEAF_WIN_VMA  = APP_VMA + APP_LENGTH - LEAF_WIN_SIZE;
 
 ENTRY(app_main)

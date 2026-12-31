@@ -10,7 +10,7 @@ static void pixel(int16_t x, int16_t y)
 }
 
 /* Preserve the 9 x 9 map area under the marker so hiding it restores the
- * exact map pixels instead of clearing a halo around the cross/arrow. */
+ * exact map pixels under its disc. */
 static uint16_t marker_background[9];
 static uint8_t marker_x, marker_y;
 static bool marker_visible = true;
@@ -104,8 +104,8 @@ static void marker_position(int16_t *last_x, int16_t *last_y,
                              (uint32_t)map->rows * 64u);
             *previous_x = *last_x;
             *previous_y = *last_y;
-            *last_x = (int16_t)(map_x - view_x + 64);
-            *last_y = (int16_t)(map_y - view_y + 32);
+            *last_x = (int16_t)((map_x - view_x) * (1 << zoom_shift) + 64);
+            *last_y = (int16_t)((map_y - view_y) * (1 << zoom_shift) + 32);
             if (render_trail) {
                 pixel(*last_x, *last_y);
                 if (index + 1u < trail_count && (index & 1u) == 0u)
@@ -119,11 +119,21 @@ static void draw_marker(int16_t last_x, int16_t last_y,
                         int16_t previous_x, int16_t previous_y)
 {
     int16_t dx = last_x - previous_x, dy = last_y - previous_y;
-    if (!(display_options & GPSMAP_OPT_FOLLOW) || (!dx && !dy)) {
-        line(last_x - 3, last_y, last_x + 3, last_y);
-        line(last_x, last_y - 3, last_x, last_y + 3);
-        return;
+    const bool still = !(display_options & GPSMAP_OPT_FOLLOW) || (!dx && !dy);
+    /* A light disc, then a ring and its centre, or the heading arrow. */
+    for (int8_t y = -4; y <= 4; y++) {
+        for (int8_t x = -4; x <= 4; x++) {
+            const uint8_t distance = (uint8_t)(x * x + y * y);
+            uint8_t *const byte = pixel_byte(last_x + x, last_y + y);
+            if (!byte || distance > 17u) continue;
+            const uint8_t bit = (uint8_t)(1u << ((last_y + y) & 7));
+            if (still && (distance <= 1u || (distance >= 7u && distance <= 11u)))
+                *byte |= bit;
+            else
+                *byte &= (uint8_t)~bit;
+        }
     }
+    if (still) return;
     if (dx > 1) dx = 1; else if (dx < -1) dx = -1;
     if (dy > 1) dy = 1; else if (dy < -1) dy = -1;
     const int16_t tip_x = last_x + dx * 4, tip_y = last_y + dy * 4;
@@ -132,25 +142,28 @@ static void draw_marker(int16_t last_x, int16_t last_y,
     line(tip_x, tip_y, last_x + dy * 2, last_y - dx * 2);
 }
 
-void gpsmap_render_trail(void)
+static void show(bool render_trail)
 {
     int16_t last_x, last_y, previous_x, previous_y;
-    marker_position(&last_x, &last_y, &previous_x, &previous_y, true);
-    if (!marker_visible) return;
-    save_marker_background(last_x, last_y);
-    draw_marker(last_x, last_y, previous_x, previous_y);
+    marker_position(&last_x, &last_y, &previous_x, &previous_y, render_trail);
+    if (marker_visible) {
+        save_marker_background(last_x, last_y);
+        draw_marker(last_x, last_y, previous_x, previous_y);
+    }
+    /* The map covers the status line too. */
+    A->blit_status();
+    A->blit_full();
+}
+
+/* Last pass of a rendering: it also sends the screen. */
+void gpsmap_render_trail(void)
+{
+    show(true);
 }
 
 void gpsmap_toggle_marker(void)
 {
-    if (marker_visible) {
-        restore_marker_background();
-    } else {
-        int16_t last_x, last_y, previous_x, previous_y;
-        marker_position(&last_x, &last_y, &previous_x, &previous_y, false);
-        save_marker_background(last_x, last_y);
-        draw_marker(last_x, last_y, previous_x, previous_y);
-    }
+    if (marker_visible) restore_marker_background();
     marker_visible = !marker_visible;
-    A->blit_full();
+    show(false);
 }

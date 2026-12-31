@@ -129,6 +129,7 @@ bool gpsmap_load_map(void)
         if (offsets_size + ((characters * 6u + 7u) >> 3) != dictionary_size) return false;
     }
 
+    if (get32(header + 8u) & GPS_MAP_MERGED_BUILDINGS) display_options |= GPSMAP_OPT_MERGED;
     level_count = (uint8_t)stored_level_count;
     const int32_t home_lat = (int32_t)get32(header + 12u);
     const int32_t home_lon = (int32_t)get32(header + 16u);
@@ -155,6 +156,10 @@ bool gpsmap_load_map(void)
             count != (uint32_t)map->columns * map->rows ||
             count > (GPS_MAP_REGION_SIZE - GPS_MAP_SECTOR_SIZE - 4u) / 2u ||
             north <= south || east <= west) return false;
+        /* Doubling a level fills the gap with the finer one, unless that gap
+         * is too small for another zoom step to be useful. */
+        map->magnify = map->meters_per_pixel >=
+            (index ? levels[index - 1u].meters_per_pixel * 3u : 2u);
         map->north = north; map->west = west; map->south = south; map->east = east;
         map->home_x = map_position(home_lon, west, east, (uint32_t)map->columns * 128u);
         map->home_y = (int32_t)map->rows * 64 - 1 -

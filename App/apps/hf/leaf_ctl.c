@@ -4,8 +4,7 @@
  *
  * HF leaf CTL (2.7): the leaf resident while the receiver idles. It holds the
  * controls that run on a key press or at power up (bandwidth, soft mute, AVC
- * bit, direct kHz entry), the S-meter refreshed every 300 ms, and the config
- * load/save. Split out of leaf_ui so the screen leaf has room for the
+ * bit, gain, direct kHz entry) and the S-meter refreshed every 300 ms. Split out of leaf_ui so the screen leaf has room for the
  * big-digit VFO, and out of the root to keep it under its budget. It calls only
  * resident root services, never another leaf (OVERLAY NOCROSSREFS).
  */
@@ -16,11 +15,11 @@
  *   AM  : AM_CHANNEL_FILTER (0x3102) AMCHFLT = 4-bwIdx -> 1/2/3/4 kHz (0..3),
  *         plus AMPLFLT (bit 8) = AM power-line noise-rejection filter, kept on.
  *   SSB : SSB_MODE (0x0101) AUDIOBW = bwIdx   -> 1.2/2.2/3.0 kHz (0..2).
- *   CW  : SSB_MODE AUDIOBW = 4+bwIdx          -> 0.5/1.0 kHz    (0..1).
+ *   CW  : SSB_MODE AUDIOBW = 4/5/1/2           -> 0.5/1.0/2.2/3.0 kHz (0..3).
  * SSB_MODE keeps DSP_AFCDIS + SBCUTFLT=1 (0x8010) and AVCEN (bit 12) from the A/B toggle. */
-static uint8_t bwN(void){return ssb?(ssb==3?2u:3u):4u;}
+static uint8_t bwN(void){return ssb?(ssb==3?4u:3u):4u;}
 static void apply_bw(void){
- if(ssb)prop(0x0101,(uint16_t)(0x8010u|((uint16_t)avc<<12)|(ssb==3?(uint8_t)(4u+bwIdx):bwIdx))); /* AVCEN (bit 12) from the A/B toggle, on by default since 2.11 */
+ if(ssb)prop(0x0101,(uint16_t)(0x8010u|((uint16_t)avc<<12)|(ssb==3?(0x2154u>>(4u*bwIdx))&15u:bwIdx))); /* AVCEN (bit 12) from the A/B toggle, on by default since 2.11 */
  else   prop(0x3102,(uint16_t)(0x0100u|(uint8_t)(4u-bwIdx)));
 }
 /* Soft mute: 0x3302 max attenuation (0 disables), 0x3303 SNR threshold to
@@ -30,11 +29,23 @@ static void apply_sm(void){
  prop(0x3302,att[smIdx]);
  if(smIdx)prop(0x3303,(uint16_t)(smIdx*4u));   /* engage below SNR 4 (lvl1) / 8 (lvl2) */
 }
+/* RF gain (2.15): AM_AGC_OVERRIDE, the same command in AM and SSB. gain 0: the
+ * chip's AGC; else AGC off and a fixed index of 4*(gain-1), 0 = the most gain.
+ * It is an attenuator: the AGC already gives a weak signal the most gain. Nothing is
+ * left to raise: RX_VOLUME and AM_AVC_MAX_GAIN are at their maximum (power_up), and
+ * the AM amplifier before the chip is on or off (GPO2). */
+static void apply_gain(void){
+ uint8_t q[]={0x48,gain!=0,(uint8_t)(gain?4u*(gain-1u):0u)},r;cmd(q,3,&r,0);
+}
 void hf_dsp(uint8_t key){
  if(key==APP_KEY_K10_SIDE3){if(++smIdx>=3u)smIdx=0;}       /* blue SIDE3 : cycle soft mute */
  else if(key==APP_KEY_K10_BAND){if(++bwIdx>=bwN())bwIdx=0;} /* BAND : cycle bandwidth */
+ else if(key==APP_KEY_5)gain=0;                            /* 5 : automatic; 2 less attenuation, 8 more (both start from none) */
+ else if(key==APP_KEY_2){if(gain!=1u)gain=(uint8_t)(gain?gain-1u:1u);}
+ else if(key==APP_KEY_8){if(gain<GAIN_MAX)gain++;}
+ else if(key==APP_KEY_1&&ssb==3){tone=(uint16_t)(CW_LOW+CW_HIGH-tone);setbfo();} /* 1 : CW pitch */
  if(bwIdx>=bwN())bwIdx=(uint8_t)(bwN()-1u);                /* clamp to the current mode's step count */
- apply_bw();apply_sm();
+ apply_bw();apply_sm();apply_gain();
 }
 
 /* Direct kHz entry, one fresh keypress (root guards with entry && fresh and
@@ -64,13 +75,26 @@ static void decs(char *p,uint32_t n,unsigned d){do{p[--d]=(char)('0'+n%10u);n/=1
  * to antenna level (S9 = 34 dBuV). The chip reading saturates at 99 dBuV, so
  * the meter tops out near S9+16. */
 #define HF_RSSI_OFS 49u
-void hf_meter(void){
- if(entry|help)return;                                     /* the entry and help screens have no meter (and are already blitted) */
+/* A whole-screen blit is an 11 ms burst on the LCD bus, heard as a tick: the
+ * screen goes out one byte every 125 us instead, 131 ms in all (2.21 the meter,
+ * 2.22 all the screens drawn while the receiver plays). */
+void hf_idle(void){
+ if(!feeding){A->delay_ms(30u);return;}
+ uint32_t t=A->cycles_48mhz();
+ for(uint8_t n=240u;n;n--){
+  while((int32_t)(A->cycles_48mhz()-t)<0);
+  t+=6000u;
+  if(feeding){feeding=A->lcd_feed(1);if(!feeding)A->viewer_update();}
+ }
+}
+
+static void meter(void){
  uint8_t q[]={0x43,0x00},r[6]={0};cmd(q,2,r,6);
  uint8_t rs=(uint8_t)(r[4]>HF_RSSI_OFS?r[4]-HF_RSSI_OFS:0u),L=(uint8_t)(rs<34u?(rs*3u)>>2:25u+(uint8_t)(((rs-34u)*3u)/10u));
  if(L>38u)L=38u;
  for(uint8_t x=0;x<128u;x++){A->fb[3][x]&=0x01u;A->fb[5][x]=0;}
  A->print_tiny("S",1,26,false,true);
+ A->print_tiny("5      7      9    +20",28,33,false,true);
  for(uint8_t i=0;i<38u;i++){
   uint8_t *p=&A->fb[3][7u+3u*i];
   if(i<L){uint8_t v=(uint8_t)(i>=25u?0xFCu:0xF8u);p[0]|=v;p[1]|=v;} /* taller above S9 */
@@ -79,23 +103,11 @@ void hf_meter(void){
  char m[]="000 dBuV   SNR 00 dB";decs(m,rs,3);decs(m+15,r[5],2);
  A->print_tiny(m,2,41,false,true);
  if(err){char e[]="ERR 0";e[4]=(char)('0'+err);A->print_tiny(e,106,41,false,true);}
- A->blit_status();A->blit_full();
+ else if(gain){char g[]="ATT 00";decs(g+4,4u*(gain-1u),2);A->print_tiny(g,102,41,false,true);}
+ else A->print_tiny("AGC",114,41,false,true);
 }
 
-/* Config, 7 bytes: c[0]=ssb, c[1..2]=amFreq (kHz), c[3]=stepIdx, c[4]=bwIdx,
- * c[5]=smIdx, c[6]=avc. Load (save=0) keeps the defaults for absent or out of
- * range bytes (0xFF past a shorter, older config); save (1) writes only when a
- * byte differs from what is stored, so an unchanged exit costs no flash write. */
-void hf_cfg(uint8_t save){
- uint8_t o[7],c[7];A->cfg_load(o,7);
- if(!save){
-  if(o[0]!=0xffu){ssb=(uint8_t)(o[0]&3u);amFreq=(uint16_t)(o[1]|(o[2]<<8));if(o[3]<NSTEP)stepIdx=o[3];
-   if(o[4]<4u)bwIdx=o[4];                                  /* hf_dsp(0) clamps to the mode's step count */
-   if(o[5]<3u)smIdx=o[5];
-   if(o[6]<2u)avc=o[6];}
-  if(amFreq<AM_LO||amFreq>AM_HI)amFreq=9500;               /* default: 9.5 MHz (31 m) */
-  freq=amFreq;return;
- }
- c[0]=ssb;c[1]=(uint8_t)amFreq;c[2]=(uint8_t)(amFreq>>8);c[3]=stepIdx;c[4]=bwIdx;c[5]=smIdx;c[6]=avc;
- for(uint8_t i=0;i<7u;i++)if(c[i]!=o[i]){A->cfg_save(c,7);break;}
+void hf_meter(void){
+ if(!(entry|help))meter();                                 /* the entry and help screens have none */
+ feeding=A->lcd_feed(0);
 }

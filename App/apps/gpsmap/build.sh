@@ -4,12 +4,12 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"
 APP_NAME="GPSMap"
-APP_VER="1.0"
+APP_VER="1.1"
 APP_API_MIN=5
 APP_VMA=${APP_VMA:-0x20000280}
-LEAF_WIN_SIZE=0x814                 # 2068 B: balanced margin for root and decoder
-NLEAF=7
-LEAF_NAMES="geometry background navigation labels trail loader decoder"
+LEAF_WIN_SIZE=0x790                 # 1936 B: the decoder leaf (1912 B) is the largest
+NLEAF=8
+LEAF_NAMES="geometry background navigation labels trail loader decoder chrome"
 OUT="${APP_NAME// /}"
 
 CC=/opt/toolchain/bin/arm-none-eabi-gcc
@@ -40,9 +40,10 @@ step 2 compile
 "$CC" $CFLAGS -c leaf4.c -o leaf4.o
 "$CC" $CFLAGS -c leaf5.c -o leaf5.o
 "$CC" $CFLAGS -c leaf6.c -o leaf6.o
+"$CC" $CFLAGS -c leaf7.c -o leaf7.o
 
 step 3 link
-"$CC" $CFLAGS $LDFLAGS "${APP}_root.o" leaf0.o leaf1.o leaf2.o leaf3.o leaf4.o leaf5.o leaf6.o -lgcc -o "${APP}.elf"
+"$CC" $CFLAGS $LDFLAGS "${APP}_root.o" leaf0.o leaf1.o leaf2.o leaf3.o leaf4.o leaf5.o leaf6.o leaf7.o -lgcc -o "${APP}.elf"
 if grep -Eq 'libgcc\.a\(_(u)?divsi3\.o\)' "${APP}.map"; then
     printf 'GPS Map linked a libgcc division routine\n'; exit 1
 fi
@@ -56,12 +57,13 @@ step 4 objcopy
 "$OBJCOPY" -O binary -j .leaf4 "${APP}.elf" leaf4.bin
 "$OBJCOPY" -O binary -j .leaf5 "${APP}.elf" leaf5.bin
 "$OBJCOPY" -O binary -j .leaf6 "${APP}.elf" leaf6.bin
+"$OBJCOPY" -O binary -j .leaf7 "${APP}.elf" leaf7.bin
 
 step 5 pack
 python3 ../pack_app.py "${APP}.bin" "${OUT}.app" \
     --name "$APP_NAME" --ver "$APP_VER" --api-min "$APP_API_MIN" \
     --vma "${APP_VMA}" --win-size "$LEAF_WIN_SIZE" \
-    --leaf leaf0.bin --leaf leaf1.bin --leaf leaf2.bin --leaf leaf3.bin --leaf leaf4.bin --leaf leaf5.bin --leaf leaf6.bin \
+    --leaf leaf0.bin --leaf leaf1.bin --leaf leaf2.bin --leaf leaf3.bin --leaf leaf4.bin --leaf leaf5.bin --leaf leaf6.bin --leaf leaf7.bin \
     --require sysinfo --assets "${APP}_assets.bin" >/dev/null
 trap - ERR
 

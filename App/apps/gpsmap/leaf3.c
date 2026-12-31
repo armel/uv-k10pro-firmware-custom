@@ -49,17 +49,49 @@ static bool dictionary_label(uint16_t id, char *text, uint8_t *length)
     return true;
 }
 
-static void pixel(int16_t x, int16_t y)
+static uint8_t *page(uint8_t index)
 {
-    if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
-    uint8_t *const row = y < 8 ? A->status_line : A->fb[(y >> 3) - 1u];
-    row[x] |= (uint8_t)(1u << (y & 7));
+    return index ? A->fb[index - 1u] : A->status_line;
 }
 
-static void clear_pixel(int16_t x, int16_t y)
+static void pixel(int16_t x, int16_t y, bool ink)
 {
-    if (x < 0 || x >= 128 || y < 8 || y >= 64) return;
-    A->fb[(y >> 3) - 1u][x] &= (uint8_t)~(1u << (y & 7));
+    if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
+    uint8_t *const byte = &page((uint8_t)(y >> 3))[x];
+    const uint8_t bit = (uint8_t)(1u << (y & 7));
+    if (ink) *byte |= bit;
+    else *byte &= (uint8_t)~bit;
+}
+
+/* A name and its one-pixel light border, which keeps it readable over the
+ * lines. print_tiny cannot write across the status line and the frame buffer:
+ * the glyphs are printed in the status line, then moved to their place. */
+static void label(const char *text, uint8_t width, uint8_t x, uint8_t y)
+{
+    uint8_t *const status = &A->status_line[x];
+    uint8_t columns_of[GPSMAP_LABEL_LENGTH_MAX * 4u];
+    for (uint8_t column = 0u; column < width; column++) {
+        columns_of[column] = status[column];
+        status[column] = 0u;
+    }
+    A->print_tiny(text, x, 0u, true, true);
+    for (uint8_t column = 0u; column < width; column++) {
+        const uint8_t glyph = status[column];
+        status[column] = columns_of[column];
+        columns_of[column] = glyph;
+    }
+    /* The border starts one row above and one column before the text. */
+    const uint8_t first = (uint8_t)(y - 1u);
+    const uint8_t shift = first & 7u;
+    const uint16_t mask = (uint16_t)(0x7fu << shift);
+    for (uint8_t column = 0u; column <= width; column++) {
+        const uint16_t glyph = column ? (uint16_t)((columns_of[column - 1u] << 1) << shift) : 0u;
+        uint8_t *byte = &page(first >> 3)[x - 1u + column];
+        *byte = (uint8_t)((*byte & ~mask) | glyph);
+        if (!(mask >> 8)) continue;
+        byte = &page((uint8_t)((first >> 3) + 1u))[x - 1u + column];
+        *byte = (uint8_t)((*byte & ~(mask >> 8)) | (glyph >> 8));
+    }
 }
 
 /* 3 x 3 glyphs inside the 5 x 5 POI frame, bit 0 at the top left, row by
@@ -70,21 +102,21 @@ static const uint16_t poi_glyphs[6] = { 0x0fb, 0x0ba, 0x05b, 0x1d5, 0x1ed, 0x17a
 static void poi(uint8_t type, int16_t x, int16_t y)
 {
     for (int16_t yy = y - 3; yy <= y + 3; yy++)
-        for (int16_t xx = x - 3; xx <= x + 3; xx++) clear_pixel(xx, yy);
+        for (int16_t xx = x - 3; xx <= x + 3; xx++) pixel(xx, yy, false);
     for (int16_t d = -2; d <= 2; d++) {
-        pixel(x + d, y - 2);
-        pixel(x + d, y + 2);
-        pixel(x - 2, y + d);
-        pixel(x + 2, y + d);
+        pixel(x + d, y - 2, true);
+        pixel(x + d, y + 2, true);
+        pixel(x - 2, y + d, true);
+        pixel(x + 2, y + d, true);
     }
     uint16_t glyph = poi_glyphs[type - 1u];
     for (int16_t yy = y - 1; yy <= y + 1; yy++)
         for (int16_t xx = x - 1; xx <= x + 1; xx++, glyph >>= 1)
-            if (glyph & 1u) pixel(xx, yy);
+            if (glyph & 1u) pixel(xx, yy, true);
 }
 
-static bool draw_tile(int32_t tile_left, int32_t tile_top,
-                      int32_t screen_left, int32_t screen_top)
+/* left, top: the tile corner on the screen. */
+static bool draw_tile(int16_t left, int16_t top)
 {
     const uint8_t *const commands = tile_commands;
     const uint16_t size = tile_size;
@@ -127,8 +159,8 @@ static bool draw_tile(int32_t tile_left, int32_t tile_top,
         if (op == GPSMAP_OP_POI) {
             if (cursor + 3u > size) return false;
             const uint8_t type = commands[cursor++];
-            const int16_t x = (int16_t)(tile_left - screen_left + commands[cursor++]);
-            const int16_t y = (int16_t)(tile_top - screen_top + commands[cursor++]);
+            const int16_t x = (int16_t)(left + (commands[cursor++] << zoom_shift));
+            const int16_t y = (int16_t)(top + (commands[cursor++] << zoom_shift));
             if (!type || type > 6u) return false;
             if (label_mode < 2u) poi(type, x, y);
             continue;
@@ -144,8 +176,8 @@ static bool draw_tile(int32_t tile_left, int32_t tile_top,
             const uint16_t id = (uint16_t)commands[cursor] |
                                 ((uint16_t)commands[cursor + 1u] << 8);
             cursor += 2u;
-            x = (int16_t)(tile_left - screen_left + commands[cursor++]);
-            y = (int16_t)(tile_top - screen_top + commands[cursor++]);
+            x = commands[cursor++];
+            y = commands[cursor++];
             if (!dictionary_label(id, text, &length)) return false;
         } else {
             road = op > GPSMAP_LABEL_ROAD_BASE &&
@@ -155,8 +187,8 @@ static bool draw_tile(int32_t tile_left, int32_t tile_top,
             length = road ? op - GPSMAP_LABEL_ROAD_BASE :
                      place ? op - GPSMAP_LABEL_PLACE_BASE : 0u;
             if (!length || cursor + 2u + length > size) return false;
-            x = (int16_t)(tile_left - screen_left + commands[cursor++]);
-            y = (int16_t)(tile_top - screen_top + commands[cursor++]);
+            x = commands[cursor++];
+            y = commands[cursor++];
             for (uint8_t index = 0u; index < length; index++) {
                 const uint8_t character = commands[cursor++];
                 if (character < 0x20u || character > 0x5au) return false;
@@ -166,51 +198,27 @@ static bool draw_tile(int32_t tile_left, int32_t tile_top,
         }
         const bool visible = label_mode == 0u || (label_mode == 1u && place) ||
                              (label_mode == 2u && road);
-        /* Clip a name character by character: a name crossing the screen edge
-         * keeps its visible letters instead of vanishing while scrolling. */
-        uint8_t first = 0u;
-        while (x < 0 && first < length) {
-            x += 4;
-            first++;
+        /* A magnified name keeps its size: it grows from its centre. */
+        const uint8_t width = (uint8_t)(length * 4u);
+        if (zoom_shift) {
+            x += x + (width >> 1);
+            y += y + 2;
         }
-        for (uint8_t index = first; index < length; index++) {
-            if (x + (int16_t)(index - first) * 4 > 125) {
-                text[index] = 0;
-                break;
-            }
-        }
-        if (visible && text[first] && y >= 8 && y <= 59) {
-            /* A one-pixel light halo keeps the name readable over the lines,
-             * as UVStudio placed it. */
-            uint8_t shown = 0u;
-            while (text[first + shown]) shown++;
-            for (int16_t yy = y - 1; yy <= y + 5; yy++)
-                for (int16_t xx = x - 1; xx <= x + (int16_t)shown * 4 - 1; xx++)
-                    clear_pixel(xx, yy);
-            A->print_tiny(text + first, (uint8_t)x, (uint8_t)(y - 8), false, true);
-        }
+        x += left;
+        y += top;
+        /* Whole names only, clear of the scale bar in the bottom left corner
+         * and of the position marker in the middle. */
+        if (!visible || x < 1 || x + width > 127 || y < 1 || y > 58 ||
+            (y > 50 && x < 55) ||
+            (x <= 68 && x + width >= 62 && y >= 24 && y <= 36)) continue;
+        label(text, width, (uint8_t)x, (uint8_t)y);
     }
     return false;
-}
-
-bool gpsmap_render_overlay(void)
-{
-    const int32_t left = view_x - 64, right = view_x + 63;
-    const int32_t top = view_y - 32, bottom = view_y + 31;
-    for (uint16_t tile_row = (uint16_t)(top >> 6);
-         tile_row <= (uint16_t)(bottom >> 6); tile_row++) {
-        const int32_t tile_top = (int32_t)tile_row << 6;
-        for (uint16_t tile_column = (uint16_t)(left >> 7);
-             tile_column <= (uint16_t)(right >> 7); tile_column++) {
-            const int32_t tile_left = (int32_t)tile_column << 7;
-            if (!draw_tile(tile_left, tile_top, left, top)) return false;
-        }
-    }
-    return true;
 }
 
 bool gpsmap_render_overlay_tile(int32_t tile_left, int32_t tile_top,
                                 int32_t screen_left, int32_t screen_top)
 {
-    return draw_tile(tile_left, tile_top, screen_left, screen_top);
+    return draw_tile((int16_t)((tile_left - screen_left) * (1 << zoom_shift)),
+                     (int16_t)((tile_top - screen_top) * (1 << zoom_shift)));
 }

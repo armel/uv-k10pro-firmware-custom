@@ -136,8 +136,19 @@ static void K10_RGB_Set(uint8_t brightness)
         k10RgbBlue, dominant, physicalBrightness));
 }
 
+// UV-K10 Pro keypad LEDs: separate from the LCD backlight, on PA13. That pin has
+// no timer channel, so they are on or off, as in the stock firmware.
+static void K10_KeypadLed_Set(bool on)
+{
+    if (on)
+        GPIO_SetOutputPin(GPIO_PIN_KEYPAD_LED);
+    else
+        GPIO_ResetOutputPin(GPIO_PIN_KEYPAD_LED);
+}
+
 void BACKLIGHT_K10_HardOff(void)
 {
+    K10_KeypadLed_Set(false);
     K10_RGB_Set(0u);
     GPIO_TurnOffBacklight();
 }
@@ -178,6 +189,7 @@ void BACKLIGHT_InitHardware()
 {
     K10_RGB_Init();
     K10_RGB_Set(0u);
+    K10_KeypadLed_Set(false);
 }
 
 static void BACKLIGHT_Sound(void)
@@ -360,6 +372,10 @@ void BACKLIGHT_Update(void)
 void BACKLIGHT_SetBrightness(uint8_t targetIndex)
 {
     const int16_t requestedBrightness = value[targetIndex];
+
+    /* Keypad lit with the LCD, dark at the idle level (BLMin) even when BLMin
+     * keeps the LCD dimly lit. BLMin is always below BLMax. */
+    K10_KeypadLed_Set(targetIndex > gEeprom.BACKLIGHT_MIN);
 
     if (currentIndex == targetIndex)
     {

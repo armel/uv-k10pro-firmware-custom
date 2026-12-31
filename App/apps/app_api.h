@@ -254,6 +254,7 @@ enum {
     APP_RADIO_RSSI_SAMPLE = 7, /* out: uint16_t *, settled raw RSSI        */
     APP_RADIO_GNSS_LINE  = 8, /* arg: APP_RADIO_GNSS_SKY, out: char[]     */
     APP_RADIO_GNSS_TZ    = 9, /* out: app_gnss_tz_t *                     */
+    APP_RADIO_BT_POWER   = 10, /* arg: 0 off, 1 on                        */
 };
 /* APP_RADIO_GNSS_LINE (UV-K10 Pro GNSS): drains the receiver and copies the
  * next NMEA sentence with a valid checksum into out (APP_GNSS_LINE_MAX bytes),
@@ -277,6 +278,12 @@ typedef struct {
 } app_gnss_tz_t;
 
 _Static_assert(sizeof(app_gnss_tz_t) == 4u, "app_gnss_tz_t layout must stay stable");
+/* APP_RADIO_BT_POWER (UV-K10 Pro): the supply of the BLE chip, BT_EN (BK4829
+ * REG_33 bit 1), and nothing else. The driver's copy of REG_33 follows, so the
+ * supply holds through a transmission; a bk_write() of REG_33 is undone by the
+ * next GPIO change. The loader switches it off when the app returns.
+ * APP_RADIO_ERROR for any other arg, or from a firmware older than the
+ * operation. */
 #define APP_RADIO_AGC_LISTEN_AM 0x01u
 #define APP_RADIO_AGC_DISABLE   0x02u
 #define APP_RADIO_FILTER_BW_MASK 0xFFu

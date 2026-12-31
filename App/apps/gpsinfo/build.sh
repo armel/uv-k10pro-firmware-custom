@@ -5,10 +5,10 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"
 APP_NAME="GPSInfo"
-APP_VER="1.0"
+APP_VER="1.1"
 APP_API_MIN=5                       # radio_ctl: APP_RADIO_GNSS_LINE; leaf_load
 APP_VMA=${APP_VMA:-0x20000280}
-LEAF_WIN_SIZE=0x460                 # 1120 B: the position leaf is the largest
+LEAF_WIN_SIZE=0x440                 # 1088 B: the position leaf is the largest
 LEAVES="leaf0 leaf1 leaf2 leaf3 leaf4"
 LEAF_NAMES="dial bars position overview details"   # compile-app.sh labels, in leaf order
 OUT="GPSInfo"

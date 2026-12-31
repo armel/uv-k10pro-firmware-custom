@@ -26,10 +26,11 @@
 #define GPSINFO_LEAF_OVERVIEW 3u
 #define GPSINFO_LEAF_DETAILS  4u
 
-#define SAT_MAX       24u      /* satellites in view kept, every system     */
-#define USED_MAX      24u      /* satellites of the fix (GSA)               */
+#define SAT_MAX       36u      /* satellites in view kept, every system     */
+#define USED_MAX      36u      /* satellites of the fix (GSA)               */
 #define NONE      (-32768L)    /* empty or missing NMEA field               */
 #define SYS_ANY     0xFFu      /* GN GSA without a system ID: any system    */
+#define GLO_ID0       64u      /* NMEA: GLONASS slot n is satellite 64 + n  */
 #define EL_NONE     0xFFu      /* satellite heard, no position yet          */
 #define CX          ((int16_t)DIAL_R)
 #define CY          ((int16_t)DIAL_CY)
@@ -48,9 +49,10 @@
 #define HDOP_X        88       /* bold value after HDOP / WAIT              */
 #define AZ_X          80       /* bold value after AZ                       */
 #define NAME_X        76       /* system row: marker, then its name         */
-#define RULE_Y        26
-#define ROW_Y         30       /* first row, then every 8 pixels            */
-#define ROW_LAST      46
+#define RULE_Y        25
+#define ROW_Y         28       /* first of four rows                       */
+#define ROW_STEP       7
+#define ROW_LAST      49       /* always UTC                               */
 #define STATUS_MID    76u      /* status text right edge, clear of the battery text */
 /* System pages: 0..50 dB-Hz over 36 rows, the base line just below. */
 #define BAR_TOP        9
@@ -66,10 +68,9 @@ typedef struct __attribute__((aligned(4))) {
     uint16_t az;
 } sat_t;
 
+/* The single fields first, the arrays last: Thumb reaches a byte with one
+ * instruction only in the first 32, and none past 255 without a constant. */
 typedef struct {
-    sat_t    sat[SAT_MAX];        /* GSV, grouped by system                  */
-    uint8_t  used_sys[USED_MAX];  /* GSA: the satellites of the fix          */
-    uint8_t  used_prn[USED_MAX];
     uint8_t  nsat, nused;
     uint8_t  fix;                 /* 0 none, 2/3 GSA dimension, 4 generic    */
     uint8_t  page;                /* PAGE_POS, PAGE_SKY, PAGE_SYS + system   */
@@ -82,7 +83,7 @@ typedef struct {
     bool     tz_ok;               /* the resident gave the local time settings */
     uint8_t  dst;                 /* GpsDST: one hour more                   */
     uint8_t  date[3];             /* RMC day, month, year % 100; day 0 unknown */
-    char     utc[9];              /* "hh:mm:ss" from RMC, "" unknown          */
+    char     utc[9];              /* "hh:mm:ss" from GGA / RMC, "" unknown    */
     char     hdop[5];             /* GGA's HDOP as sent ("0.9"), "" unknown  */
     int16_t  zone_min;            /* GpsTZ: the UTC offset, in minutes       */
     int16_t  alt;                 /* GGA altitude above mean sea level, m    */
@@ -90,6 +91,9 @@ typedef struct {
     uint32_t search_ms, drawn_ms;
     uint32_t heard_ms;            /* last valid sentence, 0 = none yet       */
     uint32_t fix_ms;              /* last GGA / GSA / RMC fix confirmation   */
+    sat_t    sat[SAT_MAX];        /* GSV, grouped by system                  */
+    uint8_t  used_sys[USED_MAX];  /* GSA: the satellites of the fix          */
+    uint8_t  used_prn[USED_MAX];
     char     line[APP_GNSS_LINE_MAX];
     char     ui[UI_SIZE];
     uint8_t  tab[TAB_LEN];        /* sine, elevation radii, marker shapes    */
@@ -97,6 +101,12 @@ typedef struct {
 
 extern const app_api_t *A;
 extern state_t *g;               /* on app_main's stack: no overlay RAM     */
+
+/* The number shown for a satellite: GLONASS as its slot, 1..24. */
+static inline uint8_t sat_number(const sat_t *s)
+{
+    return s->sys == SYS_GLO && s->prn > GLO_ID0 ? (uint8_t)(s->prn - GLO_ID0) : s->prn;
+}
 
 /* Root helpers, for the leaves. */
 uint8_t slen(const char *s);

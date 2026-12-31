@@ -5,7 +5,7 @@
 
 /* Right column without a selection: the satellites in the fix in big digits
  * over those in view, HDOP (or the time spent searching), then each system
- * and UTC. */
+ * (three at most), and UTC always on the last row. */
 void draw_overview(void)
 {
     char big[6], s[12];
@@ -40,6 +40,7 @@ void draw_overview(void)
         fraction(s, used, n);
         row(UI(T_SYS) + sys * T_SYS_STRIDE, NAME_X, s, 128u);
     }
+    g->row_y = ROW_LAST;
     row(UI(T_UTC), TAG_X, g->utc[0] ? g->utc : UI(T_DASH), 128u);
 }
 

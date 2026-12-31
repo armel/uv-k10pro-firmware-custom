@@ -1,7 +1,7 @@
 /* GPS Map paged overlay: resident loop plus rendering and navigation leaves. */
 APP_VMA       = DEFINED(APP_VMA) ? APP_VMA : 0x20000280;
 APP_LENGTH    = 0x1000;
-LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0x814;
+LEAF_WIN_SIZE = DEFINED(LEAF_WIN_SIZE) ? LEAF_WIN_SIZE : 0x790;
 LEAF_WIN_VMA  = APP_VMA + APP_LENGTH - LEAF_WIN_SIZE;
 
 ENTRY(app_main)
@@ -32,6 +32,7 @@ SECTIONS {
         .leaf4 { *leaf4.o(.text .text.* .rodata .rodata.*) }
         .leaf5 { *leaf5.o(.text .text.* .rodata .rodata.*) }
         .leaf6 { *leaf6.o(.text .text.* .rodata .rodata.*) }
+        .leaf7 { *leaf7.o(.text .text.* .rodata .rodata.*) }
     } > APP
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.eh_frame*) *(.comment) *(.note.*) }

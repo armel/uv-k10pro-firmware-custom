@@ -28,3 +28,4 @@ App/apps/*/*_assets.h
 App/apps/*/*_stream.h
 App/apps/*/test/out/
 build/apps/
+/tmp

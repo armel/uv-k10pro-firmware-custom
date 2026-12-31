@@ -12,7 +12,7 @@
 #include "gpsinfo_app.h"
 
 #define LOOP_MS       20u
-#define DRAW_MS     1100u      /* redraw at least this often without RMC    */
+#define DRAW_MS     1500u      /* redraw at least this often without GGA    */
 #define SILENT_MS   3000u      /* no valid sentence for this long: NO DATA  */
 #define BATTERY_MS  5000u
 #define T3(a, b, c) ((uint32_t)(a) << 16 | (uint32_t)(b) << 8 | (uint32_t)(c))
@@ -91,7 +91,8 @@ static uint8_t num2(const char *p)
     return (uint8_t)((p[0] - '0') * 10 + (p[1] - '0'));
 }
 
-/* ATGM336H-5N31 talkers: GP, GB / BD, GQ; GN gives SYS_ANY. */
+/* ATGM336H talkers: GP (SBAS too, as 33..51), GB / BD, GL, GQ; GN gives
+ * SYS_ANY. */
 static uint8_t talker(void)
 {
     const char a = g->line[0], b = g->line[1];
@@ -99,6 +100,7 @@ static uint8_t talker(void)
     if (a != 'G') return SYS_ANY;
     if (b == 'P') return SYS_GPS;
     if (b == 'B') return SYS_BDS;
+    if (b == 'L') return SYS_GLO;
     if (b == 'Q') return SYS_QZS;
     return SYS_ANY;
 }
@@ -128,13 +130,13 @@ static void set_fix(uint8_t fix)
         g->hdop[0] = '\0';
         g->pos_ok = false;
     }
-    /* No redraw here: GGA and GSA come mid-second, and a screen drawn
-     * between the GPS and the BeiDou GSA would show BeiDou out of the fix. */
+    /* No redraw here: a screen drawn between the GPS and the BeiDou GSA
+     * would show BeiDou out of the fix. parse_gga() asks for it. */
 }
 
 /* GSV: up to four satellites (PRN, elevation, azimuth, SNR) per sentence.
  * The first sentence of a system's group starts its list again, so a
- * satellite that set disappears within a second. */
+ * satellite that set disappears with the next group (every other second). */
 static void parse_gsv(uint8_t sys)
 {
     if (sys == SYS_ANY) return;
@@ -219,13 +221,38 @@ static int32_t altitude(void)
     return below ? -v : v;
 }
 
-/* GGA: fix quality, HDOP kept as the module writes it ("0.9", "12.3"), and
- * with a fix the position and the altitude. */
+/* UTC time of a GGA or an RMC ("hhmmss.sss", kept as "hh:mm:ss"). Both give
+ * it, so that a date never meets the time of another second when one of the
+ * two sentences is lost. */
+static void parse_time(void)
+{
+    const char *p = field(1u);
+    const char before = g->utc[0];           /* tens of hours */
+    char *o = g->utc;
+    uint8_t i;
+    for (i = 0u; p && i < 6u && digit(p[i]); i++) {
+        if (i == 2u || i == 4u) *o++ = ':';
+        *o++ = p[i];
+    }
+    *o = '\0';
+    if (i != 6u) g->utc[0] = '\0';
+    /* 23:59:59 -> 00:00:00: the date is yesterday's until RMC gives the new
+     * one; dashes meanwhile. */
+    if (g->utc[0] < before) g->date[0] = 0u;
+}
+
+/* GGA opens each second of the module's output: UTC time, fix quality,
+ * HDOP kept as the module writes it ("0.9", "12.3"), and with a fix the
+ * position and the altitude.
+ * The redraw is asked here, not at the closing RMC: GSV comes every other
+ * second, which moves RMC by more than half a second and would make the clock
+ * limp. The satellites shown are those of the second just completed. */
 static void parse_gga(void)
 {
     const int32_t quality = value(6u);       /* 0 invalid, positive = solution */
     const char *p = field(8u);
     uint8_t i = 0u;
+    parse_time();
     while (p && i < 4u && (digit(*p) || *p == '.')) g->hdop[i++] = *p++;
     g->hdop[i] = '\0';
     if (quality == 0) {
@@ -238,31 +265,27 @@ static void parse_gga(void)
         g->alt = (int16_t)metres;
         g->pos_ok = g->lat != NONE && g->lon != NONE && metres != NONE;
     }
+    g->dirty = true;                     /* the last second is complete: redraw */
 }
 
-/* RMC closes each second of the module's output: UTC time ("hhmmss.sss",
- * kept as "hh:mm:ss"), status and date ("ddmmyy"). */
+/* RMC closes each second of the module's output: UTC time, status and date
+ * ("ddmmyy"). A new date is shown at once; the satellites are complete here
+ * too. */
 static void parse_rmc(void)
 {
-    const char *p = field(1u);
-    char *o = g->utc;
-    for (uint8_t i = 0u; p && i < 6u && digit(p[i]); i++) {
-        if (i == 2u || i == 4u) *o++ = ':';
-        *o++ = p[i];
-    }
-    *o = '\0';
-    if (o != g->utc + 8) g->utc[0] = '\0';
-    p = field(9u);
+    parse_time();
+    const char *p = field(9u);
+    const uint8_t day = g->date[0];
     g->date[0] = 0u;
     if (num2(p) != 0xFFu && num2(p + 2) != 0xFFu && num2(p + 4) != 0xFFu) {
         g->date[0] = num2(p);
         g->date[1] = num2(p + 2);
         g->date[2] = num2(p + 4);
     }
+    if (g->date[0] != day) g->dirty = true;
     p = field(2u);
     if (p && *p == 'A') set_fix(4u);
     else if (p && *p == 'V') set_fix(0u);
-    g->dirty = true;                     /* the second is complete: redraw */
 }
 
 static void parse(void)

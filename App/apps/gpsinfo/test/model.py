@@ -24,13 +24,14 @@ C = dict(ga.a.extra)
 C.update(OFF)
 C.update({name + "_LEN": size for name, _, size in lines})
 
-SAT_MAX, USED_MAX = 24, 24
+SAT_MAX, USED_MAX, GLO_ID0 = 36, 36, 64
 NONE, SYS_ANY, EL_NONE = -32768, 0xFF, 0xFF
 SYS_GPS, SYS_GLO, SYS_GAL, SYS_BDS, SYS_QZS = range(5)
 PAGE_POS, PAGE_SKY, PAGE_SYS = 0, 1, 2
 CX, CY = C["DIAL_R"], C["DIAL_CY"]
 BIG_X, TAG_X, HDOP_X, AZ_X, NAME_X = 66, 68, 88, 80, 76
-RULE_Y, ROW_Y, ROW_LAST, STATUS_MID = 26, 30, 46, 76
+RULE_Y, ROW_LAST, STATUS_MID = 25, 49, 76
+ROW_Y, ROW_STEP = 28, 7
 BAR_TOP, BAR_BASE, BAR_SPAN = 9, 45, 36
 BIG = af_lcd.parse_font("gFontBigDigitsCompact", 20)[:11]   # Terminus '0'..'9', '-'
 TAB = blob[OFF["TAB"]:OFF["TAB"] + C["TAB_LEN"]]
@@ -67,6 +68,7 @@ class App:
         self.wait_s = 0
         self.line = ""
         self.lcd = af_lcd.Lcd()
+        self.labels = []                 # columns of the numbers under the bars
 
     # ---- NMEA ----
     def field(self, n):
@@ -109,7 +111,7 @@ class App:
             return SYS_BDS
         if a != "G":
             return SYS_ANY
-        return {"P": SYS_GPS, "B": SYS_BDS, "Q": SYS_QZS}.get(b, SYS_ANY)
+        return {"P": SYS_GPS, "B": SYS_BDS, "L": SYS_GLO, "Q": SYS_QZS}.get(b, SYS_ANY)
 
     def find(self, sys_, prn):
         for i, s in enumerate(self.sat):
@@ -167,9 +169,21 @@ class App:
             if 0 < prn <= 255 and len(self.used) < USED_MAX:
                 self.used.append((sys_, prn))
 
+    def parse_time(self):
+        s = self.line + "\0"
+        p = self.field(1)
+        before = self.utc[:1]
+        i = 0
+        while p is not None and i < 6 and s[p + i].isdigit():
+            i += 1
+        self.utc = s[p:p + 2] + ":" + s[p + 2:p + 4] + ":" + s[p + 4:p + 6] if i == 6 else ""
+        if self.utc[:1] < before:         # midnight: the date waits for RMC
+            self.date = None
+
     def parse_gga(self):
         s = self.line + "\0"
         quality = self.value(6)
+        self.parse_time()
         p = self.field(8)
         h = ""
         while p is not None and len(h) < 4 and (s[p].isdigit() or s[p] == "."):
@@ -182,6 +196,7 @@ class App:
             self.set_fix(4)
             lat, lon, alt = self.coordinate(2), self.coordinate(4), self.altitude()
             self.pos = (lat, lon, alt) if NONE not in (lat, lon, alt) else None
+        self.dirty = True                 # the C redraws here, or on a new date
 
     def coordinate(self, n):
         s = self.line + "\0"
@@ -220,20 +235,18 @@ class App:
 
     def parse_rmc(self):
         s = self.line + "\0"
-        p = self.field(1)
-        i = 0
-        while p is not None and i < 6 and s[p + i].isdigit():
-            i += 1
-        self.utc = s[p:p + 2] + ":" + s[p + 2:p + 4] + ":" + s[p + 4:p + 6] if i == 6 else ""
+        self.parse_time()
         p = self.field(9)
+        day = self.date[0] if self.date else 0
         d = s[p:p + 6] if p is not None else ""
         self.date = (int(d[0:2]), int(d[2:4]), int(d[4:6])) if len(d) == 6 and d.isdigit() else None
+        if (self.date[0] if self.date else 0) != day:
+            self.dirty = True
         p = self.field(2)
         if p is not None and s[p] == "A":
             self.set_fix(4)
         elif p is not None and s[p] == "V":
             self.set_fix(0)
-        self.dirty = True                 # the C redraws only here
 
     def parse(self):
         sys_ = self.talker()
@@ -351,7 +364,7 @@ class App:
             return
         self.tiny(label, x, self.row_y)
         self.tiny(value, right - len(value) * 4, self.row_y)
-        self.row_y += 8
+        self.row_y += ROW_STEP
 
     def overview(self):
         seen, used = self.count(SYS_ANY)
@@ -374,10 +387,16 @@ class App:
                 continue
             self.marker(TAG_X + 2, self.row_y + 2, sys_, True)
             self.row(ui_sys(sys_), NAME_X, "%d/%d" % (used, n), 128)
+        self.row_y = ROW_LAST
         self.row(cstr(OFF["T_UTC"]), TAG_X, self.utc or cstr(OFF["T_DASH"]), 128)
 
+    @staticmethod
+    def number(s):
+        """sat_number(): GLONASS as its slot, 1..24."""
+        return s["prn"] - GLO_ID0 if s["sys"] == SYS_GLO and s["prn"] > GLO_ID0 else s["prn"]
+
     def details(self, s):
-        self.headline("%02d" % s["prn"], ui_sys(s["sys"]))
+        self.headline("%02d" % self.number(s), ui_sys(s["sys"]))
         self.tag("T_AZ")
         known = s["el"] != EL_NONE
         if known:
@@ -399,6 +418,7 @@ class App:
             self.row(cstr(OFF["T_EL"]), TAG_X, dash, 128)
         self.row(cstr(OFF["T_SNR"]), TAG_X, str(s["snr"]) + cstr(OFF["T_DB"]) if s["snr"] else dash, 128)
         self.row(cstr(OFF["T_FIX"]), TAG_X, cstr(OFF["T_USED"] if self.is_used(s) else OFF["T_NO"]), 128)
+        self.row(cstr(OFF["T_UTC"]), TAG_X, self.utc or cstr(OFF["T_DASH"]), 128)
 
     def draw_sky(self, sel):
         dial = blob[OFF["DIAL"]:OFF["DIAL"] + C["DIAL_LEN"]]
@@ -427,6 +447,8 @@ class App:
         pitch = min(126 // n, 12)
         w = pitch - 4 if pitch > 8 else pitch - 2
         x = (128 - pitch * n) // 2 + 2
+        tagged = sel >= 0 and self.sat[sel]["sys"] == sys_
+        every = pitch > 8 or (pitch == 8 and not tagged)
         for i, s in enumerate(self.sat):
             if s["sys"] != sys_:
                 continue
@@ -435,15 +457,17 @@ class App:
             for y in range(top, BAR_BASE + 1):
                 for dx in range(w):
                     self.plot(x + dx, y, fixed or dx == 0 or dx == w - 1 or y == top)
-            lx = x + ((w - 7) >> 1)
+            lx = min(max(x + ((w - 7) >> 1), 2), 120)
             if s["snr"] and pitch > 9:
                 self.tiny("%02d" % s["snr"], lx, top - 7)
-            t = "%02d" % s["prn"]
+            t = "%02d" % self.number(s)
             if i == sel:
                 assert lx >= 2 and lx + 7 <= 127, "inverse PRN tag off the page"
                 self.lcd.print_inverse(t, lx, 6, False, lx + 7)
-            else:
+                self.labels.append((lx - 2, lx + 7))
+            elif every:
                 self.tiny(t, lx, 49)
+                self.labels.append((lx, lx + 6))
             x += pitch
 
     def no_gnss(self):
@@ -601,6 +625,27 @@ def gsa(talker, prns, fix=3, sysid=None):
     return nmea(body)
 
 
+# The same sky with SBAS (EGNOS 123 and 136 as 36 and 49, GP talker) and GLONASS.
+SKY3 = SKY + [
+    ("GP", 36, 33, 165, 34, False), ("GP", 49, 34, 190, 33, False),
+    ("GL", 72, 62, 80, 30, True), ("GL", 78, 28, 305, 25, True),
+    ("GL", 87, 45, 225, 29, True), ("GL", 88, 9, 20, 0, False),
+    ("GL", 65, 15, 130, 21, False),
+]
+
+
+def epoch3(gsv_due=True, sysid=False):
+    """One second with the three systems; the module sends GSV every other one."""
+    out = [nmea("GNGGA,143207.000,4851.2345,N,00221.5678,E,1,15,0.8,52.8,M,47.3,M,,")]
+    groups = [(t, i, [s for s in SKY3 if s[0] == t]) for t, i in (("GP", 1), ("BD", 4), ("GL", 2))]
+    for t, i, sats in groups:
+        out.append(gsa("GN" if sysid else t, [s[1] for s in sats if s[5]], 3, i if sysid else None))
+    if gsv_due:
+        for t, _, sats in groups:
+            out += gsv(t, sats)
+    return out + [nmea("GNRMC,143207.000,A,4851.2345,N,00221.5678,E,0.00,0.00,101226,,,A")]
+
+
 def epoch_casic(sky, fix=True):
     gp = [s for s in sky if s[0] == "GP"]
     bd = [s for s in sky if s[0] == "BD"]
@@ -693,12 +738,42 @@ def main():
     check(tz.pos == (-3380205, -15120833, -12), "south, west and below sea level")
     screens.append(tz.draw())
     leap = App(tz=(840, 0))
-    leap.feed([nmea("GNRMC,120000.000,A,,,,,0.00,0.00,280228,,,A")])
+    leap.feed([nmea("GNGGA,120000.000,,,,,0,00,25.5,,,,,,"),
+               nmea("GNRMC,120000.000,A,,,,,0.00,0.00,280228,,,A")])
     check(leap.local_time() == "29/02/28 02:00:00", "UTC+14:00 lands on 29/02 of a leap year")
     leap.tz = None
     check(leap.local_time() == "28/02/28 12:00:00" and leap.zone() == "UTC",
           "no GpsTZ from the firmware: UTC")
     screens.append(App().draw())              # no sentence yet: dashes
+
+    # GGA gives the time, RMC the date, later in the second: what every redraw
+    # shows from the first sentence, then across midnight UTC (01:00 local).
+    def seconds(*when):
+        for t, d in when:
+            yield nmea("GNGGA,%s.000,4851.2345,N,00221.5678,E,1,08,1.1,52.8,M,47.3,M,," % t)
+            yield nmea("GNRMC,%s.000,A,4851.2345,N,00221.5678,E,0.00,0.00,%s,,,A" % (t, d))
+    clock, shown = App(tz=(60, 0)), []
+    for line in seconds(("235958", "311226"), ("235959", "311226"), ("000000", "010127"),
+                        ("000001", "010127")):
+        clock.dirty = False
+        clock.feed([line])
+        if clock.dirty:
+            shown.append(clock.local_time())
+    check(shown == ["--/--/-- 00:59:58", "01/01/27 00:59:58", "01/01/27 00:59:59",
+                    "--/--/-- 01:00:00", "01/01/27 01:00:00", "01/01/27 01:00:01"],
+          "the date never lags the time: at the start and across midnight UTC %s" % shown)
+    for lost, name in ((4, "GGA"), (5, "RMC")):
+        clock, shown = App(tz=(60, 0)), []
+        for i, line in enumerate(seconds(("235958", "311226"), ("235959", "311226"),
+                                         ("000000", "010127"), ("000001", "010127"))):
+            clock.dirty = False
+            if i != lost:
+                clock.feed([line])
+            if clock.dirty:
+                shown.append(clock.local_time())
+        right = ["01/01/27 00:59:58", "01/01/27 00:59:59", "01/01/27 01:00:00", "01/01/27 01:00:01"]
+        check(all(s in right or s.startswith("--") for s in shown) and shown[-1] == right[-1],
+              "no wrong date when the %s of midnight is lost %s" % (name, shown))
 
     # The loop redraws when dirty, between sentences (each takes ~70 ms at
     # 9600 baud): every redraw of a steady second must show the whole sky.
@@ -783,12 +858,71 @@ def main():
 
     many = App()
     big = [("GP", p, 10 + p, (p * 37) % 360, 20 + p % 25, p % 3 != 0) for p in range(1, 11)] + \
-          [("BD", p, 10 + p, (p * 53) % 360, 18 + p % 27, p % 4 != 0) for p in range(1, 17)]
+          [("BD", p, 10 + p, (p * 53) % 360, 18 + p % 27, p % 4 != 0) for p in range(1, 31)]
     many.feed(epoch_casic(big))
-    check(len(many.sat) == SAT_MAX, "26 in view: the table stops at 24")
+    check(len(many.sat) == SAT_MAX, "40 in view: the table stops at 36")
     many.page = PAGE_SYS + SYS_BDS
     many.sel = (SYS_BDS, 14)
-    screens.append(many.draw())              # 14 BeiDou bars, the narrowest kept
+    screens.append(many.draw())              # 26 BeiDou bars, the narrowest kept
+
+    clash = []
+    for n in range(1, SAT_MAX + 1):          # the inverse tag asserts its bounds
+        crowd = App()
+        crowd.feed(epoch_casic([("BD", p, 45, p, 30, True) for p in range(1, n + 1)]))
+        crowd.page = PAGE_SYS + SYS_BDS
+        for p in range(n + 1):               # 0: no selection
+            crowd.sel = (SYS_BDS, p) if p else None
+            crowd.labels = []
+            crowd.draw()
+            spans = sorted(crowd.labels)
+            if any(b[0] <= a[1] for a, b in zip(spans, spans[1:])) or (p and not spans):
+                clash.append(n)
+    check(not clash, "satellite numbers never overlap, 1 to 36 on a page %s" % sorted(set(clash)))
+
+    t = App()
+    t.feed(epoch3())
+    check(t.count(SYS_ANY) == (24, 15) and t.count(SYS_GLO) == (5, 3)
+          and t.count(SYS_GPS) == (11, 7) and t.count(SYS_BDS) == (8, 5),
+          "GPS + SBAS, GLONASS and BeiDou: 24 satellites, 15 in the fix")
+    t.feed(epoch3(gsv_due=False))
+    check(t.count(SYS_ANY) == (24, 15), "a second without GSV keeps every satellite")
+    v = App()
+    v.feed(epoch3(sysid=True))
+    check(v.count(SYS_ANY) == (24, 15), "the same from GNGSA with system IDs")
+    shown = []
+    for line in epoch3() + epoch3(gsv_due=False) + epoch3():
+        t.dirty = False
+        t.feed([line])
+        if t.dirty:
+            shown.append(t.count(SYS_ANY))
+    check(shown == [(24, 15)] * 3, "one redraw per second, always of the whole sky")
+    full, light = (sum(len(x) + 2 for x in epoch3(d)) for d in (True, False))
+    check((full + light) / 2 < 960, "bytes per second, with / without GSV: %d / %d" % (full, light))
+    pages = []
+    for _ in range(5):
+        t.next_page()
+        pages.append(t.page)
+    check(pages == [PAGE_SKY] + [PAGE_SYS + i for i in (SYS_GPS, SYS_GLO, SYS_BDS)] + [PAGE_POS],
+          "MENU: position -> dial -> GPS -> GLO -> BDS -> position")
+    t.page = PAGE_SKY
+    screens.append(t.draw())
+    utc_rows = []
+    for kept in ((), (SYS_GPS,), (SYS_GPS, SYS_BDS), (SYS_GPS, SYS_GLO, SYS_BDS)):
+        some = App()
+        some.feed(epoch3())
+        some.sat = [s for s in some.sat if s["sys"] in kept]
+        some.page = PAGE_SKY
+        utc_rows.append([r[TAG_X:] for r in some.draw().rows()[8 + ROW_LAST:8 + ROW_LAST + 5]])
+    some.sel = (SYS_GPS, 13)
+    utc_rows.append([r[TAG_X:] for r in some.draw().rows()[8 + ROW_LAST:8 + ROW_LAST + 5]])
+    check(all(r == utc_rows[0] for r in utc_rows) and any(map(any, utc_rows[0])),
+          "UTC on the same last row with 0 to 3 systems and with a satellite selected")
+    t.page = PAGE_SYS + SYS_GLO
+    t.move(+1)
+    check(t.number(t.sat[t.selected()]) == 8, "GLONASS 72 is shown as slot 08")
+    screens.append(t.draw())
+    t.page = PAGE_SKY
+    screens.append(t.draw())
 
     png(screens, out, sx=9, sy=11)           # the glass: GeoNav's 27:22 is round
     print(out)

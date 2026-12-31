@@ -14,6 +14,11 @@
 #define GPS_MAP_MAGIC             0x504d5655u /* "UVMP" */
 #define GPS_MAP_FORMAT_VERSION    13u
 #define GPS_MAP_COMMITTED         1u
+/* Header flag next to GPS_MAP_COMMITTED, ignored by older apps: the buildings
+ * are merged blocks, and a polygon inside another one is a courtyard. An
+ * outline too long for one command is cut in parts: a part repeats its first
+ * point, and its closing edge is not a wall. */
+#define GPS_MAP_MERGED_BUILDINGS  2u
 #define GPS_MAP_FORMAT_VECTOR_COMMANDS 2u
 #define GPS_MAP_HEADER_SIZE       262u
 #define GPS_MAP_VECTOR_TILE_MAX   480u
