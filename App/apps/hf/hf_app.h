@@ -115,7 +115,7 @@ void hf_dsp(uint8_t key);             /* LEAF_CTL:  cycle (BAND/SIDE3) or just a
 void hf_entry(uint8_t k);             /* LEAF_CTL:  one fresh keypress of direct kHz entry (no drawing) */
 extern bool feeding;                  /* the screen is going out a byte at a time (hf_idle) */
 void hf_idle(void);                   /* LEAF_CTL:  the key loop's 30 ms, with the screen's bytes */
-void hf_meter(void);                /* LEAF_CTL:  S-meter (AM_RSQ_STATUS) on lines 3+5 + blit; no-op in entry and help */
+void hf_meter(void);                  /* LEAF_CTL:  S-meter (AM_RSQ_STATUS) on lines 3+5 + blit; no-op in entry and help */
 void hf_cfg(uint8_t save);            /* LEAF_TUNE: 0 = load the 10 config bytes into the state, 1 = save them if changed */
 void hf_show(void);                   /* LEAF_LIST: the screen of the memories or presets */
 bool hf_list(uint8_t k);              /* LEAF_MEM:  one key of them; true = tune to the new state */
@@ -123,6 +123,8 @@ void hf_step(int32_t dir);            /* LEAF_TUNE: one step up (1) or down (-1)
 void hf_band(bool up);                /* LEAF_TUNE: the state goes to the next / previous band, the root tunes */
 void hf_cal(bool run);                /* LEAF_CAL:  false = ready the state, the root tunes, then true = the calibration screen */
 void hf_msg(bool patch);              /* LEAF_CAL:  the start-up screen, or the one of the patch load */
+void hf_settle(bool show);            /* LEAF_CAL:  500 ms crystal settling (true = HF INIT screen with progress bar) */
+void hf_post(void);                   /* LEAF_CAL:  GET_REV (AM) + RX_VOLUME + AM_AVC_MAX_GAIN + GPO2 */
 void hf_scope(void);                  /* LEAF_SCOPE: the band scope until closed; the root tunes */
 void hf_cwdraw(void *state);          /* LEAF_CWDRAW: the decoder's screen */
 #define CW_STATE 256u                 /* bytes of the decoder's state (cw_app_t, cw_core.h) */
