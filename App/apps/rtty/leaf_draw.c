@@ -34,18 +34,23 @@ void dr_find(rtty_t *r){rt_find(r);}
 /* The Si4732 on, as in the HF app: SSB patch mode, analog audio. */
 bool dr_power(bool patched){
  static const uint8_t up[]={0x01,0x31,0x05},gctl[]={0x80,0x04},gset[]={0x81,0x04};
- uint8_t r[8];
  if(!patched){
   A->display_clear();
-  A->print_bold("HF RTTY " APP_VERSION,0,127,2);A->print_tiny("LOADING THE SSB PATCH ...",14,33,false,true);
+  A->print_bold("HF RTTY " APP_VERSION,0,127,2);A->print_tiny("LOADING THE SSB PATCH",22,40,false,true);
+  A->fb[6][14]=A->fb[6][113]=0x7Fu;
+  for(uint8_t x=15u;x<113u;x++)A->fb[6][x]=0x41u;
   A->blit_full();
-  if(!cmd(up,3,r,0))return false;                          /* patch, crystal, AM family; analog audio */
-  A->delay_ms(500);                                        /* 32.768 kHz crystal settling */
+  if(!cmd(up,3,0,0))return false;                          /* patch, crystal, AM family; analog audio */
+  for(uint8_t p=0;p<16u;){                                 /* pierwsze 16 px podczas ~500 ms stabilizacji */
+   A->delay_ms(115u);
+   for(uint8_t i=0;i<4u;i++)A->fb[6][16u+p++]=0x5Du;
+   A->blit_full();
+  }
   return true;
  }
  prop(0x3103,0x7800);                                      /* AM_AVC_MAX_GAIN */
  prop(0x3302,0);                                           /* no soft mute */
- cmd(gctl,2,r,0);cmd(gset,2,r,0);                          /* GPO2 high: supplies the AM amplifier */
+ cmd(gctl,2,0,0);cmd(gset,2,0,0);                          /* GPO2 high: supplies the AM amplifier */
  prop(0x0101,0x9011);                                      /* SSB_MODE: 2.2 kHz, AVC on, as in the HF app */
  A->audio_path(true);
  return true;

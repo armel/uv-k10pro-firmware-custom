@@ -90,8 +90,8 @@ void prop(uint16_t p,uint16_t v){uint8_t c[]={0x12,0,p>>8,p&0xff,v>>8,v&0xff},r;
  * asset area then from the data leaves (HF app). Resident: a data leaf replaces the
  * leaf in the window. */
 static void stream_patch(void){
- uint8_t line[8];
- uint16_t ci=0,next15=0xffff,loaded=0xffff;
+ uint8_t line[8],p=16u,cnt=0;
+ uint16_t ci=0,next15=0xffff,lf=0,in=PATCH_MAX_LEAF_BLK;
  if(CMD_0X15_SIZE)A->asset_read(CMD15,&next15,2);        /* cmd_0x15 lives in the asset area */
  for(uint16_t b=0;b<PATCH_BLOCKS;b++){
   if(ci<CMD_0X15_SIZE&&b==next15){line[0]=0x15;if(++ci<CMD_0X15_SIZE)A->asset_read((uint16_t)(CMD15+ci*2u),&next15,2);}
@@ -99,13 +99,16 @@ static void stream_patch(void){
   if(b<PATCH_ASSET_BLOCKS){
    A->asset_read((uint16_t)(PATCH_ASSET+b*PATCH_BLOCK_BYTES),&line[1],PATCH_BLOCK_BYTES);
   }else{
-   uint16_t rb=(uint16_t)(b-PATCH_ASSET_BLOCKS);
-   uint16_t lf=(uint16_t)(rb/PATCH_MAX_LEAF_BLK),in=(uint16_t)(rb%PATCH_MAX_LEAF_BLK);
-   if(loaded!=lf){A->leaf_load((uint8_t)(PATCH_FIRST_LEAF_ID+lf));loaded=lf;}
-   memcpy(&line[1],__leaf_win+in*PATCH_BLOCK_BYTES,PATCH_BLOCK_BYTES);
+   if(in>=PATCH_MAX_LEAF_BLK){in=0;A->leaf_load((uint8_t)(PATCH_FIRST_LEAF_ID+lf++));}
+   memcpy(&line[1],__leaf_win+in++*PATCH_BLOCK_BYTES,PATCH_BLOCK_BYTES);
   }
   cmd(line,8,0,0);
   if(err)return;
+  if(++cnt==PATCH_BLOCKS/20u&&p<96u){
+   cnt=0;
+   for(uint8_t i=0;i<4u;i++)A->fb[6][16u+p++]=0x5Du;
+   A->blit_full();
+  }
  }
 }
 
