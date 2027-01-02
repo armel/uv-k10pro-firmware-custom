@@ -226,8 +226,7 @@ static void ScreenSaverRenderMatrix(bool reset)
         }
     }
 
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 }
 
 static void ScreenSaverScrollLogoLine(uint8_t *line)
@@ -249,8 +248,7 @@ static void ScreenSaverRenderLogoPlus(bool reset)
     for (uint8_t line = 0; line < FRAME_LINES; line++)
         ScreenSaverScrollLogoLine(gFrameBuffer[line]);
 
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 }
 
 static void ScreenSaverUpdateViewer(void)

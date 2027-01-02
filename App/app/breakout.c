@@ -386,8 +386,7 @@ void APP_RunBreakout(void) {
             }
         }
 
-        ST7565_BlitStatusLine();  // Blank status line
-        ST7565_BlitFullScreen();
+        ST7565_BlitSelector();
 
         #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
             if(isPaused || swap == 0)

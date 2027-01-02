@@ -60,8 +60,7 @@ static void UI_LoadLogo(void)
 void UI_DisplayLogo(void)
 {
     UI_LoadLogo();
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 }
 #endif
 
@@ -230,8 +229,7 @@ void UI_DisplayReleaseKeys(void)
     UI_PrintString("RELEASE", 0, 127, 1, 10);
     UI_PrintString("ALL KEYS", 0, 127, 3, 10);
 
-    ST7565_BlitStatusLine();  // blank status line
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 }
 
 void UI_DisplayWelcome(void)
@@ -244,8 +242,7 @@ void UI_DisplayWelcome(void)
     UI_DisplayClear();
 
 #ifdef ENABLE_FEAT_F4HWN
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 
     if (gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_NONE || gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_SOUND) {
         ST7565_FillScreen(0x00);
@@ -374,8 +371,7 @@ void UI_DisplayWelcome(void)
 #endif
     }
 
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 
     #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
         K5VIEWER_Update(true);

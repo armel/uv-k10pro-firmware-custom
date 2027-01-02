@@ -194,6 +194,12 @@ void ST7565_DrawLine(const unsigned int Column, const unsigned int Line, const u
         ST7565_BlitScreen(0);
     }
 
+    void ST7565_BlitSelector(void)
+    {
+        ST7565_BlitStatusLine();
+        ST7565_BlitFullScreen();
+    }
+
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     // The screen a few bytes at a time, for an overlay app that sends it
     // between its audio samples: a whole-screen blit is an 11 ms burst on the

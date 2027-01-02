@@ -104,6 +104,14 @@ void UI_DisplayClear(void);
 void UI_StatusClear(void);
 
 #if defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+void UI_CopyText(char *dst, uint8_t cap, const char *src, uint8_t src_cap);
+void UI_InvertRowCapsule(uint8_t line, uint8_t start, uint8_t end);
+void UI_DrawSelectorHeader(const char *title);
+void UI_DrawSelectorMessage(const char *title,
+                            const char *line1,
+                            const char *line2,
+                            const char *line3,
+                            uint8_t end);
 void UI_DrawMenuKeyHints(const char *act_menu, const char *act_exit);
 #endif
 
