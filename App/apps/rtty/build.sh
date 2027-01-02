@@ -8,7 +8,7 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"            # rtty
 APP_NAME="HF RTTY"                  # launcher label (baked into the 64-byte header)
-APP_VER="0.2"                       # renamed HF RTTY (was RTTY); 0.1: first version, 45.45 and 50 Bd, shifts 85 to 850 Hz, polarity and pitch found alone
+APP_VER="0.3"                       # renamed HF RTTY (was RTTY); 0.1: first version, 45.45 and 50 Bd, shifts 85 to 850 Hz, polarity and pitch found alone
 APP_API_MIN=5                       # paged app + leaf_load is an API 5 feature
 APP_VMA=${APP_VMA:-0x20000280}      # pinned overlay VMA (Core/py32f071xb.ld)
 LEAF_WIN_SIZE=0x7E0                 # leaf window; the root has the rest of the 4096 B
