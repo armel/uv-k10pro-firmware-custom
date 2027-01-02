@@ -41,7 +41,7 @@ bool dr_power(bool patched){
   for(uint8_t x=15u;x<113u;x++)A->fb[6][x]=0x41u;
   A->blit_full();
   if(!cmd(up,3,0,0))return false;                          /* patch, crystal, AM family; analog audio */
-  for(uint8_t p=0;p<16u;){                                 /* pierwsze 16 px podczas ~500 ms stabilizacji */
+  for(uint8_t p=0;p<16u;){                                 /* first 16 px during the ~500 ms settling */
    A->delay_ms(115u);
    for(uint8_t i=0;i<4u;i++)A->fb[6][16u+p++]=0x5Du;
    A->blit_full();
