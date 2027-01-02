@@ -324,7 +324,7 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
     K10_RGB_Set(brightness);
     /* Keypad lit with the LCD, dark at the idle level (BLMin) even when BLMin
      * keeps the LCD dimly lit. BLMin is always below BLMax. */
-    K10_KeypadLed_Set(backlightOn && currentIndex > gEeprom.BACKLIGHT_MIN);
+    K10_KeypadLed_Set(currentIndex > gEeprom.BACKLIGHT_MIN);
 }
 
 void BACKLIGHT_SetRGB(uint8_t red, uint8_t green, uint8_t blue)
