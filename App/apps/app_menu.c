@@ -372,7 +372,7 @@ void APP_MenuOpen(uint8_t run_slot)
         }
 
         UI_DrawMenuKeyHints(installed_count > 0u ? "RUN" : "", "QUIT");
-        UI_BlitSelector();
+        ST7565_BlitSelector();
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
         K5VIEWER_Update(false);
 #endif

@@ -112,7 +112,6 @@ void UI_DrawSelectorMessage(const char *title,
                             const char *line2,
                             const char *line3,
                             uint8_t end);
-void UI_BlitSelector(void);
 void UI_DrawMenuKeyHints(const char *act_menu, const char *act_exit);
 #endif
 

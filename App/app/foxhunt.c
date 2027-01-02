@@ -416,8 +416,7 @@ static void FOXHUNT_DrawHist(void)
 // (hunt loop, beacon idle, beacon burst, TX-denied notice).
 static void FOXHUNT_BlitScreen(void)
 {
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    ST7565_BlitSelector();
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     K5VIEWER_Update(false);
 #endif
@@ -1049,8 +1048,7 @@ static void FOXHUNT_BeaconTransmit(void)
         // K5Viewer frame is pushed after the ID (below), when the text is complete.
         beaconCharsSent = 0;
         FOXHUNT_BeaconDraw(true, 0);
-        ST7565_BlitStatusLine();
-        ST7565_BlitFullScreen();
+        ST7565_BlitSelector();
 
         for (uint8_t i = 0; !stop && beaconMsg[i]; i++) {
             stop = FOXHUNT_MorseChar(beaconMsg[i], i + 1u);

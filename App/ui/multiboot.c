@@ -257,7 +257,7 @@ static void mb_render_slots(uint8_t selected,
     }
 
     UI_DrawMenuKeyHints("SELECT", "QUIT");
-    UI_BlitSelector();
+    ST7565_BlitSelector();
 }
 
 static void mb_format_restore_title(char out[16], uint8_t slot, bool confirm)
@@ -298,7 +298,7 @@ __attribute__((noinline)) static void mb_prepare_progress_screen(const char *tit
     gFrameBuffer[6][124] = 0x0Cu;
     for (uint8_t x = 5; x < 123u; x++)
         gFrameBuffer[6][x] = 0x21u;
-    UI_BlitSelector();
+    ST7565_BlitSelector();
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     if (detail)
         mb_k5viewer_service();
@@ -340,7 +340,7 @@ static void mb_confirm_screen(uint8_t slot)
     mb_status_bar();
     UI_PrintStringSmallNormal(title, 2, 126, 3);
     UI_DrawMenuKeyHints("CONFIRM", "BACK");
-    UI_BlitSelector();
+    ST7565_BlitSelector();
 }
 
 void UI_MultibootSelector(void)

@@ -506,13 +506,6 @@ void UI_DrawSelectorHeader(const char *title)
         gFrameBuffer[0][col] |= 0x08u;
 }
 
-/* Flush both status line and full framebuffer for selector screens. */
-void UI_BlitSelector(void)
-{
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
-}
-
 /* Shared three-line status/error screen for the Apps and Multiboot selectors.
  * Pass title == NULL for a blank status bar; end == 0 left-aligns lines. */
 void UI_DrawSelectorMessage(const char *title,
@@ -525,7 +518,7 @@ void UI_DrawSelectorMessage(const char *title,
     if (line1) UI_PrintStringSmallNormal(line1, 2u, end, 2u);
     if (line2) UI_PrintStringSmallNormal(line2, 2u, end, 4u);
     if (line3) UI_PrintStringSmallNormal(line3, 2u, end, 6u);
-    UI_BlitSelector();
+    ST7565_BlitSelector();
 }
 
 /* Shared bottom row for the Apps and Multiboot selectors. The EXIT action
