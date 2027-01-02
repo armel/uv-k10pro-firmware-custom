@@ -124,8 +124,8 @@ void prop(uint16_t p,uint16_t v){uint8_t c[]={0x12,0,p>>8,p&0xff,v>>8,v&0xff},r;
  * overflowing its budget; if so the inner line loop is rewritten in assembly
  * with this C kept as the reference comment and the byte win measured. */
 static void hf_stream_patch(void){
- uint8_t line[8];
- uint16_t ci=0,next15=0xffff,loaded=0xffff;
+ uint8_t line[8],p=0,cnt=0;
+ uint16_t ci=0,next15=0xffff,lf=0,in=PATCH_MAX_LEAF_BLK;
  if(CMD_0X15_SIZE)A->asset_read(CMD15,&next15,2);        /* cmd_0x15 lives in the asset area */
  for(uint16_t b=0;b<PATCH_BLOCKS;b++){
   if(ci<CMD_0X15_SIZE&&b==next15){line[0]=0x15;if(++ci<CMD_0X15_SIZE)A->asset_read((uint16_t)(CMD15+ci*2u),&next15,2);}
@@ -133,13 +133,16 @@ static void hf_stream_patch(void){
   if(b<PATCH_ASSET_BLOCKS){
    A->asset_read((uint16_t)(PATCH_ASSET+b*PATCH_BLOCK_BYTES),&line[1],PATCH_BLOCK_BYTES);
   }else{
-   uint16_t rb=(uint16_t)(b-PATCH_ASSET_BLOCKS);
-   uint16_t lf=(uint16_t)(rb/PATCH_MAX_LEAF_BLK),in=(uint16_t)(rb%PATCH_MAX_LEAF_BLK);
-   if(loaded!=lf){A->leaf_load((uint8_t)(PATCH_FIRST_LEAF_ID+lf));loaded=lf;}
-   memcpy(&line[1],__leaf_win+in*PATCH_BLOCK_BYTES,PATCH_BLOCK_BYTES);
+   if(in>=PATCH_MAX_LEAF_BLK){in=0;A->leaf_load((uint8_t)(PATCH_FIRST_LEAF_ID+lf++));}
+   memcpy(&line[1],__leaf_win+in++*PATCH_BLOCK_BYTES,PATCH_BLOCK_BYTES);
   }
   cmd(line,8,0,0);
   if(err)return;
+  if(++cnt==PATCH_BLOCKS/24u&&p<96u){
+   cnt=0;
+   for(uint8_t i=0;i<4u;i++)A->fb[6][16u+p++]=0x5Du;
+   A->blit_full();
+  }
  }
 }
 
@@ -177,26 +180,19 @@ void setbfo(void){prop(0x0100,(uint16_t)(((ssb==3)?tone:0)-bfo+(((int32_t)freq*c
  * a reload. */
 static void draw(void){if(list){A->leaf_load(LEAF_LIST);hf_show();return;}A->leaf_load(LEAF_UI);hf_draw();A->leaf_load(LEAF_CTL);hf_meter();}
 
-static void power_up(void){
+static void power_up(bool show){
  GB(0x18)=SCL|SDA;sda_out(true);A->delay_ms(10);       /* bus idle high */
  /* ssb: PATCH(0x20)|XOSCEN(0x10)|FUNC AM-family(1) = 0x31; plain AM = 0x11 */
  uint8_t up[]={0x01,ssb?0x31:0x11,0x05};               /* ARG2: analog audio out */
- static const uint8_t rev[]={0x10};
- uint8_t r[9];
- if(!cmd(up,3,r,0))return;
- A->delay_ms(500);                                     /* 32.768 kHz crystal settling */
+ if(!cmd(up,3,0,0))return;
+ A->leaf_load(LEAF_CAL);hf_settle(show);               /* 32.768 kHz crystal settling */
  if(ssb){
   A->leaf_load(LEAF_CAL);hf_msg(true);                 /* the patch load is slow (1105 I2C lines + settle): tell the user to wait */
   hf_stream_patch();                                   /* load the SSB patch into chip RAM */
   if(err)return;
- }else{
-  if(!cmd(rev,1,r,9))return;
-  if(r[1]!=0x20){err=3;return;}                        /* GET_REV PN must be 0x20 (Si4732) */
  }
- prop(0x4000,63);                                      /* RX_VOLUME = 63 */
- prop(0x3103,0x7800);                                  /* AM_AVC_MAX_GAIN */
- uint8_t gctl[]={0x80,0x04},gset[]={0x81,0x04};        /* GPO2 output, driven high: AM amp fed by GPO2/AM_EN */
- cmd(gctl,2,r,0);cmd(gset,2,r,0);
+ A->leaf_load(LEAF_CAL);hf_post();                     /* GET_REV (AM) + RX_VOLUME + AVC + GPO2 */
+ if(err)return;
  A->leaf_load(LEAF_CTL);hf_dsp(0);                     /* reband may have streamed the patch over the window. Clamp bwIdx + apply bandwidth (AM filter / SSB_MODE) + soft mute */
  if(ssb)setbfo();                                      /* BFO for USB/LSB/CW */
  tune();
@@ -208,7 +204,7 @@ static void reband(void){
  cmd(down,1,&r,0);A->delay_ms(10);
  err=0;st=0;
  vhf_lna_off();
- power_up();
+ power_up(false);
 }
 
 /* The state (ssb, freq, bfo, bwIdx) has changed: the chip follows. po: ssb before. */
@@ -236,11 +232,10 @@ void app_main(const app_api_t *api){
  A=api;err=0;st=0;
  A->leaf_load(LEAF_TUNE);hf_cfg(0);                        /* saved mode / kHz / step / BW / SM / AVC / gain */
  A->backlight_on();A->battery_sample();
- A->leaf_load(LEAF_CAL);hf_msg(false);
  uint16_t r47=A->bk_read(0x47);A->set_af(APP_AF_MUTE);     /* mute the BK4829 AF while the Si4732 plays */
  r33save=A->bk_read(0x33);
  vhf_lna_off();
- power_up();
+ power_up(true);
  draw();
  uint8_t prev=A->get_key();uint32_t rep=A->ticks_ms()+300,last=A->ticks_ms();
  for(;;){

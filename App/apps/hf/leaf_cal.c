@@ -75,6 +75,31 @@ void hf_cal(bool run){
 void hf_msg(bool patch){
  A->display_clear();
  A->print_bold(patch?"SSB INIT":"HF INIT",0,127,2);
- if(patch)A->print_tiny("LOADING PATCH ...",2,40,false,true);
+ if(patch)A->print_tiny("LOADING PATCH",39,40,false,true);
+ A->fb[6][14]=A->fb[6][113]=0x7Fu;
+ for(uint8_t x=15u;x<113u;x++)A->fb[6][x]=0x41u;
  A->blit_full();
+}
+
+void hf_settle(bool show){
+ if(!show){A->delay_ms(500u);return;}                 /* reband(): no HF INIT screen */
+ hf_msg(false);
+ for(uint8_t p=0;p<96u;){
+  A->delay_ms(35u);                                   /* 12 x (35 ms + ~11 ms blit) ≈ 550 ms */
+  for(uint8_t i=0;i<8u;i++)A->fb[6][16u+p++]=0x5Du;
+  A->blit_full();
+ }
+}
+
+void hf_post(void){
+ if(!ssb){
+  static const uint8_t rev[]={0x10};
+  uint8_t r[9];
+  if(!cmd(rev,1,r,9))return;
+  if(r[1]!=0x20){err=3;return;}                        /* GET_REV PN must be 0x20 (Si4732) */
+ }
+ prop(0x4000,63);                                      /* RX_VOLUME = 63 */
+ prop(0x3103,0x7800);                                  /* AM_AVC_MAX_GAIN */
+ static const uint8_t gctl[]={0x80,0x04},gset[]={0x81,0x04};
+ cmd(gctl,2,0,0);cmd(gset,2,0,0);                      /* GPO2 output, driven high */
 }
