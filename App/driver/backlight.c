@@ -23,6 +23,7 @@
 #include "py32f071_ll_tim.h"
 #include "driver/gpio.h"
 #include "driver/systick.h"
+#include "functions.h"
 #include "settings.h"
 #include "external/printf/printf.h"
 
@@ -115,11 +116,26 @@ static uint32_t K10_RGB_Compare(uint8_t component, uint8_t dominant,
 
 static void K10_RGB_Set(uint8_t brightness)
 {
-    uint8_t dominant = k10RgbRed;
-    if (k10RgbGreen > dominant)
-        dominant = k10RgbGreen;
-    if (k10RgbBlue > dominant)
-        dominant = k10RgbBlue;
+    uint8_t red   = k10RgbRed;
+    uint8_t green = k10RgbGreen;
+    uint8_t blue  = k10RgbBlue;
+
+    if (gCurrentFunction == FUNCTION_TRANSMIT) {
+        red   = 255u;
+        green = 0u;
+        blue  = 0u;
+    } else if (gCurrentFunction == FUNCTION_RECEIVE ||
+         gCurrentFunction == FUNCTION_MONITOR) {
+        red   = 0u;
+        green = 255u;
+        blue  = 0u;
+    }
+
+    uint8_t dominant = red;
+    if (green > dominant)
+        dominant = green;
+    if (blue > dominant)
+        dominant = blue;
 
     uint8_t physicalBrightness = 0u;
     if (brightness != 0u && dominant != 0u)
@@ -129,11 +145,11 @@ static void K10_RGB_Set(uint8_t brightness)
     }
 
     LL_TIM_OC_SetCompareCH3(TIM1, K10_RGB_Compare(
-        k10RgbRed, dominant, physicalBrightness));
+        red, dominant, physicalBrightness));
     LL_TIM_OC_SetCompareCH1(TIM2, K10_RGB_Compare(
-        k10RgbGreen, dominant, physicalBrightness));
+        green, dominant, physicalBrightness));
     LL_TIM_OC_SetCompareCH2(TIM3, K10_RGB_Compare(
-        k10RgbBlue, dominant, physicalBrightness));
+        blue, dominant, physicalBrightness));
 }
 
 // UV-K10 Pro keypad LEDs: separate from the LCD backlight, on PA13. That pin has
@@ -309,9 +325,18 @@ void BACKLIGHT_TurnOn(void)
 
 void BACKLIGHT_TurnOff()
 {
-    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
     gBacklightCountdown_500ms = 0;
     backlightOn = false;
+
+    if (gEeprom.BACKLIGHT_TIME > 0 &&
+        (gCurrentFunction == FUNCTION_TRANSMIT || gCurrentFunction == FUNCTION_RECEIVE ||
+         gCurrentFunction == FUNCTION_MONITOR)) {
+        K10_KeypadLed_Set(false);
+        K10_RGB_Set((uint8_t)currentBrightness);
+        return;
+    }
+
+    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
 }
 
 bool BACKLIGHT_IsOn()
