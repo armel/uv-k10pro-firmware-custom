@@ -32,37 +32,12 @@
 #include "k5viewer.h"
 #endif
 
-/* "F4HWN APPS" banner and the same thin separator used by the multiboot
- * selector.  Bit 3 leaves room for the selected-row capsule's top edge. */
-static void app_status_bar(void)
-{
-    char text[UI_TEXT_SIZE];
-
-    UI_StatusClear();
-    UI_LoadText(text, sizeof(text), UI_TEXT_APP_TITLE);
-    GUI_DisplaySmallestInverse(text, 44, 0, true, true, 84);
-
-    for (uint8_t x = 2u; x < LCD_WIDTH - 2u; x++)
-        gFrameBuffer[0][x] |= 0x08u;
-}
-
 /* Fixed selection capsule around the primary information (the app name).
  * The logical 001..160 index stays in the normal font; size is 3x5 metadata. */
 #define APP_NAME_BOX_START 24u
 #define APP_NAME_BOX_END   105u
 #define APP_NAME_TEXT_X    26u
 #define APP_NAME_TEXT_MAX  ((APP_NAME_BOX_END - APP_NAME_TEXT_X) / 7u)
-
-static void app_invert_name(uint8_t line)
-{
-    gFrameBuffer[line][APP_NAME_BOX_START] ^= 0x7Fu;
-    for (uint8_t x = APP_NAME_BOX_START + 1u; x < APP_NAME_BOX_END; x++)
-    {
-        gFrameBuffer[line][x]      ^= 0xFFu;
-        gFrameBuffer[line - 1u][x] ^= 0x80u;
-    }
-    gFrameBuffer[line][APP_NAME_BOX_END] ^= 0x7Fu;
-}
 
 /* UP / DOWN repeat while held: 10 ms units before the first repeat and between
  * the next ones (the debounce and the redraw add ~45 ms to each). */
@@ -145,17 +120,6 @@ static KEY_Code_t app_get_key(uint32_t *pressed_at)
     }
 }
 
-static void app_copy(char *dst, uint8_t cap, const char *src, uint8_t src_cap)
-{
-    uint8_t n = 0;
-    while (n + 1u < cap && n < src_cap && src[n])
-    {
-        dst[n] = src[n];
-        n++;
-    }
-    dst[n] = '\0';
-}
-
 /* Display the code payload rounded up, so the compact value never understates
  * the space occupied by the app: to 0.1 KiB below 10 KiB ("4.0K"), to whole
  * KiB from there ("12K", "116K" for Bad Apple). The tiny secondary value uses
@@ -183,24 +147,26 @@ static void app_format_size(char out[6], uint32_t bytes)
 /* Human-readable action for an APP_LaunchOverlay / APP_ValidateSlot failure. */
 static UI_Text_t app_err_text(const app_header_t *header, uint8_t rc)
 {
-    switch (rc)
-    {
-        case APP_ERR_SLOT:          return UI_TEXT_BAD_SLOT;
-        case APP_ERR_MAGIC:         return UI_TEXT_NO_APP;
-        case APP_ERR_ABI:
-            /* api_min == 0 also identifies pre-reset development blobs whose
-             * former uint16_t ABI value occupies these two bytes. */
-            if (header->api_min == 0u || header->abi_major < APP_ABI_MAJOR)
-                return UI_TEXT_UPDATE_APP;
-            return UI_TEXT_UPDATE_FIRMWARE;
-        case APP_ERR_NOT_COMMITTED: return UI_TEXT_REINSTALL_APP;
-        case APP_ERR_SIZE:          return UI_TEXT_UPDATE_APP;
-        case APP_ERR_CRC:           return UI_TEXT_REINSTALL_APP;
-        case APP_ERR_VMA:           return UI_TEXT_UPDATE_APP;
-        case APP_ERR_AUTH:          return UI_TEXT_AUTH;
-        case APP_ERR_CAP:           return UI_TEXT_NOT_SUPPORTED;
-        default:                    return UI_TEXT_ERROR;
-    }
+    static const uint8_t kAppErrors[] = {
+        [APP_ERR_SLOT]          = UI_TEXT_BAD_SLOT,
+        [APP_ERR_MAGIC]         = UI_TEXT_NO_APP,
+        [APP_ERR_ABI]           = UI_TEXT_UPDATE_FIRMWARE,
+        [APP_ERR_NOT_COMMITTED] = UI_TEXT_REINSTALL_APP,
+        [APP_ERR_SIZE]          = UI_TEXT_UPDATE_APP,
+        [APP_ERR_CRC]           = UI_TEXT_REINSTALL_APP,
+        [APP_ERR_VMA]           = UI_TEXT_UPDATE_APP,
+        [APP_ERR_AUTH]          = UI_TEXT_AUTH,
+        [APP_ERR_CAP]           = UI_TEXT_NOT_SUPPORTED,
+    };
+
+    /* api_min == 0 also identifies pre-reset development blobs whose
+     * former uint16_t ABI value occupies these two bytes. */
+    if (rc == APP_ERR_ABI &&
+        (header->api_min == 0u || header->abi_major < APP_ABI_MAJOR))
+        return UI_TEXT_UPDATE_APP;
+    if (rc == 0u || rc >= (sizeof(kAppErrors) / sizeof(kAppErrors[0])))
+        return UI_TEXT_ERROR;
+    return (UI_Text_t)kAppErrors[rc];
 }
 
 /* A launch failed: name the app and the action to take, then wait for a key. Without this
@@ -208,20 +174,15 @@ static UI_Text_t app_err_text(const app_header_t *header, uint8_t rc)
 static void app_show_error(const app_header_t *header, uint8_t rc)
 {
     char nm[19];
-    char text[UI_TEXT_SIZE];
-    app_copy(nm, sizeof(nm), header->name, APP_NAME_LEN);
+    char title[UI_TEXT_SIZE];
+    char action[UI_TEXT_SIZE];
+    char prompt[UI_TEXT_SIZE];
 
-    UI_DisplayClear();
-    UI_StatusClear();
-    UI_LoadText(text, sizeof(text), UI_TEXT_APP_ERROR);
-    GUI_DisplaySmallestInverse(text, 46, 0, true, true, 82);
-    UI_PrintStringSmallNormal(nm, 2, 0, 2);                 /* which app */
-    UI_LoadText(text, sizeof(text), app_err_text(header, rc));
-    UI_PrintStringSmallNormal(text, 2, 0, 4);               /* action */
-    UI_LoadText(text, sizeof(text), UI_TEXT_PRESS_ANY_KEY);
-    UI_PrintStringSmallNormal(text, 2, 0, 6);
-    ST7565_BlitStatusLine();
-    ST7565_BlitFullScreen();
+    UI_CopyText(nm, sizeof(nm), header->name, APP_NAME_LEN);
+    UI_LoadText(title, sizeof(title), UI_TEXT_APP_ERROR);
+    UI_LoadText(action, sizeof(action), app_err_text(header, rc));
+    UI_LoadText(prompt, sizeof(prompt), UI_TEXT_PRESS_ANY_KEY);
+    UI_DrawSelectorMessage(title, nm, action, prompt, 0u);
 
     app_get_key(NULL);   /* blocking: dismiss on any key */
 }
@@ -236,39 +197,36 @@ _Static_assert(APP_MENU_SLOT_COUNT <= APP_SLOT_COUNT,
 _Static_assert(APP_MENU_SLOT_COUNT <= UINT8_MAX,
                "app menu slot indexes exceed uint8_t");
 
-static uint8_t app_find_slot(const uint8_t slots[APP_MENU_SLOT_COUNT],
-                             uint8_t count, uint8_t slot);
-
 static uint8_t app_scan_slots(uint8_t slots[APP_MENU_SLOT_COUNT])
 {
+    uint8_t extra[(APP_MENU_SLOT_COUNT + 7u) / 8u] = {0};
+
     memset(slots, APP_ORDER_NONE, APP_MENU_SLOT_COUNT);
 
-    /* First place every valid persistent order. A duplicate keeps the lower
-     * physical slot; the second pass appends the other app deterministically. */
-    for (uint8_t slot = 0; slot < APP_MENU_SLOT_COUNT; slot++)
-    {
-        app_header_t hdr;
-        if (APP_SlotInfo(slot, &hdr) == APP_OK &&
-            (hdr.flags & APP_FLAG_COMMITTED))
-        {
-            const uint8_t order = APP_SlotOrder(slot);
-            if (order < APP_MENU_SLOT_COUNT && slots[order] == APP_ORDER_NONE)
-                slots[order] = slot;
-        }
-    }
-
+    /* Single flash scan: place valid persistent orders directly and remember
+     * unordered/duplicate committed slots in a compact bitset. */
     for (uint8_t slot = 0; slot < APP_MENU_SLOT_COUNT; slot++)
     {
         app_header_t hdr;
         if (APP_SlotInfo(slot, &hdr) != APP_OK ||
-            !(hdr.flags & APP_FLAG_COMMITTED) ||
-            app_find_slot(slots, APP_MENU_SLOT_COUNT, slot) < APP_MENU_SLOT_COUNT)
+            !(hdr.flags & APP_FLAG_COMMITTED))
             continue;
-        uint8_t free_order = 0u;
+        const uint8_t order = APP_SlotOrder(slot);
+        if (order < APP_MENU_SLOT_COUNT && slots[order] == APP_ORDER_NONE)
+            slots[order] = slot;
+        else
+            extra[slot >> 3] |= (uint8_t)(1u << (slot & 7u));
+    }
+
+    uint8_t free_order = 0u;
+    for (uint8_t slot = 0; slot < APP_MENU_SLOT_COUNT; slot++)
+    {
+        if (!(extra[slot >> 3] & (uint8_t)(1u << (slot & 7u))))
+            continue;
         while (free_order < APP_MENU_SLOT_COUNT && slots[free_order] != APP_ORDER_NONE)
             free_order++;
         if (free_order < APP_MENU_SLOT_COUNT)
-            slots[free_order] = slot;
+            slots[free_order++] = slot;
     }
 
     uint8_t count = 0u;
@@ -310,7 +268,7 @@ void APP_MenuOpen(uint8_t run_slot)
     uint8_t installed_count = app_scan_slots(installed_slots);
 
     /* Remember the physical slot across menu openings, even when gaps exist. */
-    static uint8_t selected_slot = 0u;
+    static uint8_t selected_slot = 0xFFu;
     if (run_slot < APP_SLOT_COUNT)
         selected_slot = run_slot;
     uint8_t sel = app_find_slot(installed_slots, installed_count, selected_slot);
@@ -348,12 +306,7 @@ void APP_MenuOpen(uint8_t run_slot)
             if (installed_count == 0u)
                 top = 0u;
             else
-            {
                 selected_slot = installed_slots[sel];
-                top = sel >= APP_MENU_ROWS
-                    ? (uint8_t)(sel - APP_MENU_ROWS + 1u)
-                    : 0u;
-            }
             slot_revision = current_revision;
         }
 
@@ -364,12 +317,12 @@ void APP_MenuOpen(uint8_t run_slot)
         if (run)
             goto run_app;
 
-        UI_DisplayClear();
-        app_status_bar();   /* also wipes the VFO status line (DW, battery, ...) */
+        char text[UI_TEXT_SIZE];
+        UI_LoadText(text, sizeof(text), UI_TEXT_APP_TITLE);
+        UI_DrawSelectorHeader(text); /* clears screen + VFO status line (DW, battery, ...) */
 
         if (installed_count == 0u)
         {
-            char text[UI_TEXT_SIZE];
             UI_LoadText(text, sizeof(text), UI_TEXT_NO_APPS);
             UI_PrintStringSmallNormal(text, 0, LCD_WIDTH - 1u, 3);
         }
@@ -388,26 +341,23 @@ void APP_MenuOpen(uint8_t run_slot)
                 const uint8_t slot = installed_slots[index];
                 const uint8_t visible_number = (uint8_t)(index + 1u);
                 const uint8_t fbLine = (uint8_t)(index - top + 1u);
-                char number[4];
+                char number[5];
                 /* Keep the final 7-pixel cell entirely before the capsule's
                  * right edge; UI_PrintStringSmallNormal() does not clip. */
                 char name[APP_NAME_TEXT_MAX + 1u];
                 char size[6];
 
                 /* This is the logical list position, never the physical slot. */
-                number[0] = (char)('0' + visible_number / 100u);
-                number[1] = (char)('0' + visible_number / 10u % 10u);
-                number[2] = (char)('0' + visible_number % 10u);
-                number[3] = '\0';
+                *APP_AppendU32(number, 1000u + visible_number) = '\0';
 
-                UI_PrintStringSmallNormal(number, 2u, 0, fbLine);
+                UI_PrintStringSmallNormal(number + 1, 2u, 0, fbLine);
                 app_header_t hdr;
                 APP_SlotInfo(slot, &hdr);
-                app_copy(name, sizeof(name), hdr.name, APP_NAME_LEN);
+                UI_CopyText(name, sizeof(name), hdr.name, APP_NAME_LEN);
                 if (show_version)
                 {   /* "v1.5": as wide as a size, so a long version is cut */
                     size[0] = 'v';
-                    app_copy(size + 1, sizeof(size) - 1u, hdr.version, APP_VERSION_LEN);
+                    UI_CopyText(size + 1, sizeof(size) - 1u, hdr.version, APP_VERSION_LEN);
                 }
                 else
                     app_format_size(size, hdr.code_size);
@@ -417,14 +367,12 @@ void APP_MenuOpen(uint8_t run_slot)
                                     (uint8_t)(fbLine * 8u + 2u), false, true);
 
                 if (index == sel)
-                    app_invert_name(fbLine);
+                    UI_InvertRowCapsule(fbLine, APP_NAME_BOX_START, APP_NAME_BOX_END);
             }
         }
 
         UI_DrawMenuKeyHints(installed_count > 0u ? "RUN" : "", "QUIT");
-
-        ST7565_BlitStatusLine();
-        ST7565_BlitFullScreen();
+        UI_BlitSelector();
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
         K5VIEWER_Update(false);
 #endif

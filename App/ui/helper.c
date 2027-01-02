@@ -464,6 +464,70 @@ void UI_StatusClear(void)
 }
 
 #if defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+/* Bounded NUL-terminated copy shared by the Apps and Multiboot selectors. */
+void UI_CopyText(char *dst, uint8_t cap, const char *src, uint8_t src_cap)
+{
+    uint8_t n = 0;
+    while (n + 1u < cap && n < src_cap && src[n])
+    {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = '\0';
+}
+
+/* Fixed rounded inverse selection capsule for a framebuffer row. */
+void UI_InvertRowCapsule(uint8_t line, uint8_t start, uint8_t end)
+{
+    gFrameBuffer[line][start] ^= 0x7Fu;
+    for (uint8_t x = start + 1u; x < end; x++)
+    {
+        gFrameBuffer[line][x]      ^= 0xFFu;
+        gFrameBuffer[line - 1u][x] ^= 0x80u;
+    }
+    gFrameBuffer[line][end] ^= 0x7Fu;
+}
+
+/* Shared selector screen clear + centered 3x5 inverse banner and thin
+ * separator line on row 0. Pass title == NULL for a blank status bar. */
+void UI_DrawSelectorHeader(const char *title)
+{
+    UI_DisplayClear();
+    UI_StatusClear();
+    if (!title)
+        return;
+
+    const uint8_t width = (uint8_t)(strlen(title) * 4u);
+    const uint8_t x = (uint8_t)((LCD_WIDTH - width) / 2u);
+
+    GUI_DisplaySmallestInverse(title, x, 0, true, true, (uint8_t)(x + width));
+
+    for (uint8_t col = 2u; col < LCD_WIDTH - 2u; col++)
+        gFrameBuffer[0][col] |= 0x08u;
+}
+
+/* Flush both status line and full framebuffer for selector screens. */
+void UI_BlitSelector(void)
+{
+    ST7565_BlitStatusLine();
+    ST7565_BlitFullScreen();
+}
+
+/* Shared three-line status/error screen for the Apps and Multiboot selectors.
+ * Pass title == NULL for a blank status bar; end == 0 left-aligns lines. */
+void UI_DrawSelectorMessage(const char *title,
+                            const char *line1,
+                            const char *line2,
+                            const char *line3,
+                            uint8_t end)
+{
+    UI_DrawSelectorHeader(title);
+    if (line1) UI_PrintStringSmallNormal(line1, 2u, end, 2u);
+    if (line2) UI_PrintStringSmallNormal(line2, 2u, end, 4u);
+    if (line3) UI_PrintStringSmallNormal(line3, 2u, end, 6u);
+    UI_BlitSelector();
+}
+
 /* Shared bottom row for the Apps and Multiboot selectors. The EXIT action
  * ends at x=124; both key capsules and labels keep their original positions. */
 void UI_DrawMenuKeyHints(const char *act_menu, const char *act_exit)
