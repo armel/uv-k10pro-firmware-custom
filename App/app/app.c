@@ -2365,11 +2365,9 @@ void APP_TimeSlice500ms(void)
     }
 #endif
 
-    const int m = UI_MENU_GetCurrentMenuId();
-
     if (gBacklightCountdown_500ms > 0 && !gAskToSave && !gCssBackgroundScan
         // don't turn off backlight if user is in backlight menu option
-        && !(gScreenToDisplay == DISPLAY_MENU && (m == MENU_ABR || m == MENU_ABR_MAX || m == MENU_ABR_MIN))
+        && !UI_MENU_IsBacklightRelated()
         && --gBacklightCountdown_500ms == 0
         && gEeprom.BACKLIGHT_TIME < 61
     ) {
@@ -2520,9 +2518,7 @@ void APP_TimeSlice500ms(void)
             gScanMixEditorActive = false;
             MENU_CancelRgbEditor();
 
-            const int m = UI_MENU_GetCurrentMenuId();
-
-            if (gScreenToDisplay == DISPLAY_MENU && (m == MENU_ABR || m == MENU_ABR_MAX || m == MENU_ABR_MIN)) {
+            if (UI_MENU_IsBacklightRelated()) {
                 BACKLIGHT_TurnOn();
             }
 
@@ -2751,11 +2747,10 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         }
     }
     else { // key pressed or held
-        const int m = UI_MENU_GetCurrentMenuId();
         if  (   //not when PTT and the backlight shouldn't turn on on TX
                 !(Key == KEY_PTT && !(gSetting_backlight_on_tx_rx & BACKLIGHT_ON_TR_TX))
                 // not in the backlight menu
-                && !(gScreenToDisplay == DISPLAY_MENU && ( m == MENU_ABR || m == MENU_ABR_MAX || m == MENU_ABR_MIN))
+                && !UI_MENU_IsBacklightRelated()
             )
         {
             BACKLIGHT_TurnOn();

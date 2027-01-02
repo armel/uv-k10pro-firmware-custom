@@ -105,11 +105,11 @@ static void MENU_ApplyRgbPreview(void)
 static void MENU_OpenRgbEditor(void)
 {
     BACKLIGHT_GetRGB(&gRgbMenuValues[0], &gRgbMenuValues[1], &gRgbMenuValues[2]);
+    gRgbMenuEditorActive = true;
     memcpy(gRgbMenuOriginal, gRgbMenuValues, sizeof(gRgbMenuOriginal));
     gRgbMenuChannel = 0u;
     gSubMenuSelection = gRgbMenuValues[0];
     gInputBoxIndex = 0;
-    gRgbMenuEditorActive = true;
     gRgbMenuBlinkTicks = 0u;
     gRgbMenuLabelVisible = true;
     MENU_ApplyRgbPreview();
@@ -121,11 +121,11 @@ void MENU_CancelRgbEditor(void)
         return;
 
     memcpy(gRgbMenuValues, gRgbMenuOriginal, sizeof(gRgbMenuValues));
+    gRgbMenuEditorActive = false;
     BACKLIGHT_SetRGB(gRgbMenuValues[0], gRgbMenuValues[1], gRgbMenuValues[2]);
     gRgbMenuChannel = 0u;
     gSubMenuSelection = gRgbMenuValues[0];
     gInputBoxIndex = 0;
-    gRgbMenuEditorActive = false;
     gRgbMenuBlinkTicks = 0u;
     gRgbMenuLabelVisible = true;
     gIsInSubMenu = false;

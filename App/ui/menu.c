@@ -543,6 +543,11 @@ int UI_MENU_GetCurrentMenuId() {
     return MenuListId[ARRAY_SIZE(MenuListId)-1];
 }
 
+bool UI_MENU_IsBacklightRelated() {
+    int m = UI_MENU_GetCurrentMenuId();
+    return gScreenToDisplay == DISPLAY_MENU && (m == MENU_ABR || m == MENU_ABR_MAX || m == MENU_ABR_MIN || m == MENU_SET_RGB);
+}
+
 uint8_t UI_MENU_GetMenuIdx(uint8_t id)
 {
     for(uint8_t i = 0; i < ARRAY_SIZE(MenuListId); i++)

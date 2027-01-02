@@ -21,6 +21,7 @@
 #include "py32f071_ll_dma.h"
 #include "py32f071_ll_bus.h"
 #include "py32f071_ll_tim.h"
+#include "app/menu.h"
 #include "driver/gpio.h"
 #include "driver/systick.h"
 #include "functions.h"
@@ -120,15 +121,17 @@ static void K10_RGB_Set(uint8_t brightness)
     uint8_t green = k10RgbGreen;
     uint8_t blue  = k10RgbBlue;
 
-    if (gCurrentFunction == FUNCTION_TRANSMIT) {
-        red   = 255u;
-        green = 0u;
-        blue  = 0u;
-    } else if (gCurrentFunction == FUNCTION_RECEIVE ||
-         gCurrentFunction == FUNCTION_MONITOR) {
-        red   = 0u;
-        green = 255u;
-        blue  = 0u;
+    if (!gRgbMenuEditorActive) {
+        if (gCurrentFunction == FUNCTION_TRANSMIT) {
+            red   = 255u;
+            green = 0u;
+            blue  = 0u;
+        } else if (gCurrentFunction == FUNCTION_RECEIVE ||
+            gCurrentFunction == FUNCTION_MONITOR) {
+            red   = 0u;
+            green = 255u;
+            blue  = 0u;
+        }
     }
 
     uint8_t dominant = red;
@@ -347,6 +350,9 @@ bool BACKLIGHT_IsOn()
 static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
 {
     K10_RGB_Set(brightness);
+    /* Keypad lit with the LCD, dark at the idle level (BLMin) even when BLMin
+     * keeps the LCD dimly lit. BLMin is always below BLMax. */
+    K10_KeypadLed_Set(currentIndex > gEeprom.BACKLIGHT_MIN);
 }
 
 void BACKLIGHT_SetRGB(uint8_t red, uint8_t green, uint8_t blue)
@@ -366,7 +372,6 @@ void BACKLIGHT_PreviewRGB(uint8_t red, uint8_t green, uint8_t blue)
     /* Preview at the configured BLMax, using the exact same PWM path as the
      * colour that remains after leaving SetRGB. */
     BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
-    BACKLIGHT_UpdateTickless();
 }
 
 void BACKLIGHT_GetRGB(uint8_t *red, uint8_t *green, uint8_t *blue)
@@ -397,10 +402,6 @@ void BACKLIGHT_Update(void)
 void BACKLIGHT_SetBrightness(uint8_t targetIndex)
 {
     const int16_t requestedBrightness = value[targetIndex];
-
-    /* Keypad lit with the LCD, dark at the idle level (BLMin) even when BLMin
-     * keeps the LCD dimly lit. BLMin is always below BLMax. */
-    K10_KeypadLed_Set(targetIndex > gEeprom.BACKLIGHT_MIN);
 
     if (currentIndex == targetIndex)
     {
