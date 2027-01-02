@@ -213,16 +213,17 @@ void FUNCTION_Select(FUNCTION_Type_t Function)
     const FUNCTION_Type_t PreviousFunction = gCurrentFunction;
     const bool bWasPowerSave = PreviousFunction == FUNCTION_POWER_SAVE;
 
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     const bool previousWasActive =
         PreviousFunction == FUNCTION_TRANSMIT ||
         PreviousFunction == FUNCTION_MONITOR ||
         PreviousFunction == FUNCTION_RECEIVE;
-    const bool previousWasTx = PreviousFunction == FUNCTION_TRANSMIT;
     const bool nextIsActive =
         Function == FUNCTION_TRANSMIT ||
         Function == FUNCTION_MONITOR ||
         Function == FUNCTION_RECEIVE;
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    const bool previousWasTx = PreviousFunction == FUNCTION_TRANSMIT;
     const bool nextIsTx = Function == FUNCTION_TRANSMIT;
 
     if (previousWasActive &&
@@ -232,6 +233,14 @@ void FUNCTION_Select(FUNCTION_Type_t Function)
 #endif
 
     gCurrentFunction = Function;
+
+    if (Function != PreviousFunction) {
+        if (BACKLIGHT_IsOn()) {
+            BACKLIGHT_SetBrightness(BACKLIGHT_GetBrightness());
+        } else if (previousWasActive || nextIsActive) {
+            BACKLIGHT_TurnOff();
+        }
+    }
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     if (nextIsActive && !nextIsTx && (!previousWasActive || previousWasTx))

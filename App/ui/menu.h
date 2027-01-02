@@ -316,6 +316,7 @@ void UI_DisplayMenu(void);
 extern uint8_t gCpyCfgProgress;   // CpyCfg gauge, 0..64 px; 16 steps of 4 (one per 4 KiB sector)
 #endif
 int UI_MENU_GetCurrentMenuId();
+bool UI_MENU_IsBacklightRelated();
 uint8_t UI_MENU_GetMenuIdx(uint8_t id);
 uint8_t UI_MENU_GetViewIndex(uint8_t position);
 uint8_t UI_MENU_GetViewPos(uint8_t id);
